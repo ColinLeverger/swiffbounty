@@ -3,9 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="robots" content="noindex, nofollow">
-<title>Swiff Bounty - Booking · Formules</title>
-<meta name="description" content="Les trois formules scéniques de Swiff Bounty : Solo, Sound System et Full Band. Page de travail réservée aux programmateurs.">
+<title>Swiff Bounty — Booking · Formules &amp; tarifs</title>
+<meta name="description" content="Les trois formules scéniques de Swiff Bounty : Solo, Sound System et Full Band. Tarifs, fiches techniques et conditions pour les programmateurs.">
 <link rel="icon" type="image/png" href="assets/img/logos/logo-mark.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,24 +12,9 @@
 <link rel="stylesheet" href="assets/css/main.css">
 <style>
 /* ---- Booking page (spécifique) ---- */
-.draft-banner {
-  position: fixed;
-  top: var(--nav-h); left: 0; right: 0;
-  z-index: 99;
-  background: repeating-linear-gradient(45deg, #2a1a00, #2a1a00 12px, #241600 12px, #241600 24px);
-  border-bottom: 1px solid rgba(245, 208, 0, 0.35);
-  color: var(--yellow);
-  font-size: 0.78rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  text-align: center;
-  padding: 0.55rem 1rem;
-}
-.draft-banner strong { color: #fff; }
-
 .booking-hero {
   min-height: 72vh;
-  padding: calc(var(--nav-h) + 5rem) 0 4rem;
+  padding: calc(var(--nav-h) + 3rem) 0 4rem;
   display: flex;
   align-items: flex-end;
   position: relative;
@@ -38,7 +22,7 @@
 }
 .booking-hero .hero-bg { object-position: center 40%; }
 .booking-hero .container { position: relative; z-index: 2; }
-section[id] { scroll-margin-top: calc(var(--nav-h) + 4.5rem); }
+section[id] { scroll-margin-top: calc(var(--nav-h) + 1.5rem); }
 .booking-hero h1 {
   font-family: "Alfa Slab One", "Playfair Display", Georgia, serif;
   font-size: clamp(2.6rem, 8vw, 6.5rem);
@@ -131,12 +115,14 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 4.5rem); }
   border-top: 1px solid var(--border);
   padding-top: 1rem;
 }
+.formula-price { flex-wrap: wrap; }
 .formula-price .amount {
   font-family: "Alfa Slab One", serif;
   font-size: 1.9rem;
   color: var(--yellow);
   line-height: 1;
 }
+.formula-price .amount.sm { font-size: 1.45rem; }
 .formula-price small {
   color: var(--text-dim);
   font-size: 0.76rem;
@@ -292,10 +278,6 @@ table.compare tbody tr:hover th { background: rgba(255,107,26,0.05); }
   </div>
 </nav>
 
-<div class="draft-banner">
-  Page de travail non publiée · <strong>tarifs fictifs</strong>, à valider avant toute diffusion
-</div>
-
 <!-- ========== HERO ========== -->
 <header class="booking-hero">
   <img class="hero-bg" src="assets/img/photos/live-sound-system-2026.jpg" alt="" fetchpriority="high" decoding="async">
@@ -344,8 +326,8 @@ table.compare tbody tr:hover th { background: rgba(255,107,26,0.05); }
             <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg><span>Montage 45 min · balance 30 min</span></li>
           </ul>
           <div class="formula-price">
-            <span class="amount">650 €</span>
-            <small>HT · net de TVA</small>
+            <span class="amount">300 €</span>
+            <small>prix de cession</small>
           </div>
           <a class="btn btn-ghost" href="mailto:swiffbounty@gmail.com?subject=Booking%20Swiff%20Bounty%20-%20formule%20Solo">Demander une date</a>
         </div>
@@ -371,8 +353,8 @@ table.compare tbody tr:hover th { background: rgba(255,107,26,0.05); }
             <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg><span>Montage 1 h · balance 45 min</span></li>
           </ul>
           <div class="formula-price">
-            <span class="amount">1 200 €</span>
-            <small>HT · net de TVA</small>
+            <span class="amount sm">600 – 700 €</span>
+            <small>selon la configuration</small>
           </div>
           <a class="btn" href="mailto:swiffbounty@gmail.com?subject=Booking%20Swiff%20Bounty%20-%20formule%20Sound%20System">Demander une date</a>
         </div>
@@ -398,8 +380,8 @@ table.compare tbody tr:hover th { background: rgba(255,107,26,0.05); }
             <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg><span>Montage 2 h · balance 1 h · catering 6 pers.</span></li>
           </ul>
           <div class="formula-price">
-            <span class="amount">2 800 €</span>
-            <small>HT · net de TVA</small>
+            <span class="amount">1 600 €</span>
+            <small>à partir de · selon la formation</small>
           </div>
           <a class="btn btn-ghost" href="mailto:swiffbounty@gmail.com?subject=Booking%20Swiff%20Bounty%20-%20formule%20Full%20Band">Demander une date</a>
         </div>
@@ -434,7 +416,7 @@ table.compare tbody tr:hover th { background: rgba(255,107,26,0.05); }
           <tr><th>Retours</th><td>1</td><td>2</td><td>6</td></tr>
           <tr><th>Montage / balance</th><td>45 min / 30 min</td><td>1 h / 45 min</td><td>2 h / 1 h</td></tr>
           <tr><th>Ingé son fourni</th><td>Non</td><td>Non</td><td>Oui</td></tr>
-          <tr><th>Tarif indicatif</th><td>650 € HT</td><td>1 200 € HT</td><td>2 800 € HT</td></tr>
+          <tr><th>Tarif</th><td>300 €</td><td>600 – 700 €</td><td>à partir de 1 600 €</td></tr>
         </tbody>
       </table>
     </div>
@@ -464,9 +446,8 @@ table.compare tbody tr:hover th { background: rgba(255,107,26,0.05); }
         <ul>
           <li><span class="mark">+</span><span>Déplacement au-delà de 100 km : <strong>0,60 €/km</strong> par véhicule</span></li>
           <li><span class="mark">+</span><span>Hébergement et repas à partir de 250 km ou set après 23 h</span></li>
-          <li><span class="mark">+</span><span>Sonorisation et lumière si le lieu n'est pas équipé : <strong>sur devis</strong></span></li>
-          <li><span class="mark">+</span><span>DJ set en after (1 h) : <strong>+ 300 € HT</strong></span></li>
-          <li><span class="mark">+</span><span>Atelier écriture / rencontre scolaire la même journée : <strong>+ 400 € HT</strong></span></li>
+          <li><span class="mark">+</span><span>Sonorisation si le lieu n'est pas équipé : <strong>sur devis</strong></span></li>
+          <li><span class="mark">+</span><span>Atelier écriture / rencontre scolaire la même journée : <strong>sur devis</strong></span></li>
         </ul>
       </div>
     </div>
@@ -531,7 +512,7 @@ table.compare tbody tr:hover th { background: rgba(255,107,26,0.05); }
 <footer>
   <div class="container">
     <img src="assets/img/logos/logo-mark.png" alt="Swiff Bounty">
-    <small>© 2026 Swiff Bounty · Page booking · Tarifs indicatifs, hors frais annexes</small>
+    <small>© 2026 Swiff Bounty · Booking &amp; formules · <a href="mailto:swiffbounty@gmail.com">swiffbounty@gmail.com</a> · 06 59 04 20 88</small>
   </div>
 </footer>
 
