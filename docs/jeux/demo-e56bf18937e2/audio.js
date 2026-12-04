@@ -22,7 +22,7 @@ export class Audio {
     if (this.ctx && this.ctx.state !== 'running') this.ctx.resume();
   }
   play() { this.el.muted = this.muted; if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return this.el.play().catch(() => {}); }
-  pause() { this.el.pause(); }
+  pause() { this.el.pause(); if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {}); }
   setMuted(m) { this.muted = m; this.el.muted = m; if (this.master) this.master.gain.value = m ? 0 : 0.9; this.music?.mute(m); }
   // 0 = muffled music, 1 = full band (streak)
   setOpen(k) { this.music?.set(k); }
@@ -81,5 +81,51 @@ export class Audio {
     for (let i = 0; i < Math.round(dur / 0.4); i++) { const f = i % 2 ? 588 : 440; this._tone('sawtooth', f, f * 0.999, 0.38, 0.06, i * 0.4); this._tone('square', f / 2, f / 2, 0.38, 0.03, i * 0.4); }
   }
   tick2() { this._tone('sine', 1760, 1700, 0.05, 0.08); }
+  // mode amour: a soft thump and a little chime instead of an explosion
+  pop(big) {
+    this._tone('sine', big ? 160 : 220, 60, big ? 0.6 : 0.3, 0.6);
+    this._noise(big ? 0.5 : 0.25, 2500, 400, 0.25, 'bandpass');
+    [1047, 1319, 1568].forEach((f, i) => this._tone('triangle', f, f * 1.01, 0.35, big ? 0.1 : 0.07, 0.04 + i * 0.06));
+  }
+  swat() { this._noise(0.2, 2500, 600, 0.35, 'bandpass'); this._tone('square', 660, 990, 0.12, 0.06); }
+  ouch() { this._noise(0.4, 500, 80, 0.6); this._tone('sine', 180, 70, 0.3, 0.4); }
+  chop() { this._noise(0.09, 260, 90, 0.22); }
+  // the boss charges his super attack: a rising growl over `dur` seconds
+  charge(dur) {
+    if (!this.ctx || this.muted) return;
+    const c = this.ctx, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime;
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(70, t); o.frequency.linearRampToValueAtTime(420, t + dur);
+    f.type = 'lowpass'; f.frequency.value = 900;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.07, t + dur * 0.2); g.gain.setValueAtTime(0.07, t + dur * 0.9); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(f); f.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur);
+    this.charging = { o, g };
+  }
+  stopCharge() { if (!this.charging) return; try { const t = this.ctx.currentTime; this.charging.g.gain.cancelScheduledValues(t); this.charging.g.gain.setTargetAtTime(0, t, 0.03); this.charging.o.stop(t + 0.2); } catch (_) { /* already stopped */ } this.charging = null; }
+  moo() { this._voice('sawtooth', 125, 92, 1.2, 0.09, 520); }
+  cluck() { for (let i = 0; i < 3; i++) this._voice('square', 720 + i * 90, 480, 0.07, 0.025, 2200, i * 0.13); }
+  _voice(type, f0, f1, dur, vol, cut, at = 0) {
+    if (!this.ctx || this.muted) return;
+    const c = this.ctx, o = c.createOscillator(), f = c.createBiquadFilter(), v = c.createGain(), t = c.currentTime + at;
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f1, t + dur);
+    f.type = 'lowpass'; f.frequency.value = cut;
+    v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(vol, t + dur * 0.2); v.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(f); f.connect(v); v.connect(this.master); o.start(t); o.stop(t + dur);
+  }
+  // the passing police car: a continuous two-tone siren, loudness I (0-1),
+  // pitch shifted by its speed toward (-) or away from (+) the listener (doppler)
+  carSiren(I, vz, T) {
+    if (!this.ctx) return;
+    const c = this.ctx;
+    if (!this.sir) {
+      const o = c.createOscillator(), f = c.createBiquadFilter(), v = c.createGain();
+      o.type = 'triangle'; f.type = 'lowpass'; f.frequency.value = 1100; v.gain.value = 0;
+      o.connect(f); f.connect(v); v.connect(this.master); o.start();
+      this.sir = { o, f, v };
+    }
+    const t = c.currentTime, dop = 1 / (1 + Math.max(-0.25, Math.min(0.25, vz / 120)));
+    this.sir.o.frequency.setTargetAtTime((Math.sin(T * 3.6) > 0 ? 740 : 555) * dop, t, 0.05);
+    this.sir.f.frequency.setTargetAtTime(500 + 1300 * I, t, 0.2);
+    this.sir.v.gain.setTargetAtTime(this.muted ? 0 : I * I * 0.045, t, 0.1);
+  }
   onBeat() { this._tone('triangle', 1320, 1980, 0.18, 0.12); this._tone('sine', 2640, 2600, 0.12, 0.06, 0.05); }
 }

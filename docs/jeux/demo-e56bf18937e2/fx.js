@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import { toon } from './toon.js';
 
-// 2x2 atlas: 0 soft glow, 1 smoke/fire puff, 2 ring, 3 spark
+// 4x2 atlas: 0 soft glow, 1 smoke/fire puff, 2 ring, 3 spark (top row), 4 heart, 5 sparkle star
 function atlas() {
-  const S = 256, c = document.createElement('canvas'); c.width = c.height = S * 2;
+  const S = 256, c = document.createElement('canvas'); c.width = S * 4; c.height = S * 2;
   const x = c.getContext('2d');
   let g = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
   g.addColorStop(0, '#fff'); g.addColorStop(0.25, 'rgba(255,255,255,.65)'); g.addColorStop(1, 'rgba(255,255,255,0)');
@@ -24,6 +24,16 @@ function atlas() {
   g = x.createLinearGradient(S, 0, S * 2, 0);
   g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.7, '#fff'); g.addColorStop(1, 'rgba(255,255,255,.2)');
   x.fillStyle = g; x.fillRect(S + 8, S + S * 0.44, S - 16, S * 0.12);
+  // heart: white fill with a dark outline, tinted by the particle colour (toon sticker)
+  x.save(); x.translate(S * 2 + S / 2, S / 2 + S * 0.04); x.scale(S / 40, S / 40);
+  x.beginPath(); x.moveTo(0, 13);
+  x.bezierCurveTo(-26, -3, -12, -22, 0, -9); x.bezierCurveTo(12, -22, 26, -3, 0, 13); x.closePath();
+  x.lineJoin = 'round'; x.lineWidth = 3.2; x.strokeStyle = 'rgba(40,0,12,1)'; x.stroke();
+  x.fillStyle = '#fff'; x.fill();
+  x.restore();
+  // sparkle: 4-point star
+  x.save(); x.translate(S * 3 + S / 2, S / 2); x.fillStyle = '#fff'; x.shadowColor = '#fff'; x.shadowBlur = S * 0.05;
+  x.beginPath(); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283, r = (i % 2 ? 0.1 : 0.46) * S; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); } x.closePath(); x.fill(); x.restore();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -47,7 +57,7 @@ const VERT = /* glsl */`
     }
     mv.xy += p * iPos.w;
     gl_Position = projectionMatrix * mv;
-    float t = uTile; vUv = (uv + vec2(mod(t, 2.), 1. - floor(t / 2.))) * .5;
+    float t = uTile; vUv = (uv + vec2(mod(t, 4.), 1. - floor(t / 4.))) * vec2(.25, .5);
     vCol = iCol;
   }`;
 const FRAG = /* glsl */`
@@ -156,6 +166,8 @@ export class Debris {
   clear() { this.n = 0; this.mesh.count = 0; }
 }
 
+const HEARTS = [[1.6, 0.12, 0.3, 1], [1.7, 0.45, 0.75, 1], [1.3, 0.03, 0.15, 1], [1.8, 0.75, 0.95, 1]];
+
 export function createFx(scene) {
   const map = atlas();
   const fx = {
@@ -163,24 +175,52 @@ export function createFx(scene) {
     smoke: new Particles(scene, map, 140, { tile: 1, additive: false, drag: 1.4, gravity: -1.2, order: 11 }),
     sparks: new Particles(scene, map, 300, { tile: 3, additive: true, stretch: 0.09, gravity: 14, drag: 0.6, order: 13 }),
     glow: new Particles(scene, map, 40, { tile: 0, additive: true, order: 14 }),
-    rings: new Particles(scene, map, 12, { tile: 2, additive: true, order: 14 }),
+    rings: new Particles(scene, map, 16, { tile: 2, additive: true, order: 14 }),
+    hearts: new Particles(scene, map, 220, { tile: 4, additive: false, drag: 1.6, gravity: -1.2, order: 15 }),
+    stars: new Particles(scene, map, 80, { tile: 5, additive: true, drag: 1.2, order: 15 }),
     debris: new Debris(scene),
   };
   const R = Math.random;
   const FIRE0 = [1.9, 0.7, 0.07, 1], FIRE1 = [0.4, 0.05, 0.02, 0.15];
+  // love: pink hearts and sparkles instead of fire and smoke
+  fx.love = (x, y, z, big = false) => {
+    const S = big ? 1.6 : 1;
+    fx.glow.emit(x, y, z - 0.3, 0, 0, 0, 0.3 * S, 2 * S, 4.2 * S, [1, 0.25, 0.5, 1], [0.4, 0.05, 0.15, 0]);
+    fx.rings.emit(x, y, z - 0.5, 0, 0, 0, 0.45, 0.6, 7 * S, [2.4, 0.9, 1.5, 1], [0.6, 0.1, 0.3, 0]);
+    for (let i = 0; i < 18 * S; i++) {
+      const a = R() * 6.28, sp = (2.5 + R() * 5) * S, c = HEARTS[(R() * HEARTS.length) | 0];
+      fx.hearts.emit(x + (R() - 0.5) * 0.5, y + (R() - 0.5) * 0.5, z - 0.3, Math.cos(a) * sp, Math.sin(a) * sp * 0.7 + 2, -R() * sp * 0.5, 0.9 + R() * 0.6, (0.45 + R() * 0.4) * S, (0.7 + R() * 0.5) * S, c, [c[0], c[1], c[2], 0], (R() - 0.5) * 2);
+    }
+    for (let i = 0; i < 26 * S; i++) {
+      const a = R() * 6.28, b = R() * 1.5 - 0.3, sp = (5 + R() * 9) * S * 0.8;
+      fx.sparks.emit(x, y, z - 0.3, Math.cos(a) * Math.cos(b) * sp, Math.sin(b) * sp, -(2 + R() * 4), 0.35 + R() * 0.4, 0.09, 0.05, [5, 2.4, 3.6, 1], [2.4, 0.4, 1.2, 0]);
+    }
+    for (let i = 0; i < 10 * S; i++) fx.stars.emit(x + (R() - 0.5) * 2 * S, y + (R() - 0.5) * 2 * S, z - 0.6, (R() - 0.5) * 2, R() * 2, 0, 0.5 + R() * 0.5, 0.5 * S, 0.1, [3, 2.6, 2.8, 1], [2, 0.8, 1.4, 0], (R() - 0.5) * 4);
+    for (let i = 0; i < 10 * S; i++) {
+      const a = R() * 6.28, sp = 3 + R() * 5;
+      fx.debris.emit(x + (R() - 0.5) * 0.6, y + (R() - 0.5) * 0.6, z - 0.2, Math.cos(a) * sp, 2 + R() * 5, -(1 + R() * 4), 0.14 + R() * 0.2, R() < 0.7 ? 0x6b2f22 : 0x8a8178);
+    }
+  };
+  // hearts rising over someone who just fell in love
+  fx.swoon = (x, y, z) => {
+    const c = HEARTS[(R() * HEARTS.length) | 0];
+    fx.hearts.emit(x + (R() - 0.5) * 0.8, y, z, (R() - 0.5) * 0.6, 1.4 + R(), 0, 1.2 + R() * 0.5, 0.35, 0.7, c, [c[0], c[1], c[2], 0], (R() - 0.5));
+  };
   // big = final blow; `toward` = z direction the blast throws stuff
   fx.blast = (x, y, z, big = false, toward = -1) => {
-    const S = big ? 2.6 : 1;
-    fx.glow.emit(x, y, z - 0.3, 0, 0, 0, 0.3 * S, 2 * S, 4.5 * S, [0.9, 0.4, 0.08, 1], [0.3, 0.06, 0.01, 0]);
+    // in daylight additive fire reads as orange haze over the scene: smaller and fewer
+    const S = big ? 2.6 : 1, D = fx.day ? 0.5 : 1;
+    fx.glow.emit(x, y, z - 0.3, 0, 0, 0, 0.3 * S, 2 * S * D, 4.5 * S * D, [0.9, 0.4, 0.08, 1], [0.3, 0.06, 0.01, 0]);
     fx.rings.emit(x, y, z - 0.5, 0, 0, 0, 0.45 * (big ? 1.6 : 1), 0.6, 8 * S, [2.4, 1.8, 1.1, 1], [0.6, 0.3, 0.1, 0]);
-    for (let i = 0; i < 26 * S; i++) {
+    for (let i = 0; i < 26 * S * D; i++) {
       const a = R() * 6.28, b = R() * 3.14 - 1.57, sp = (3 + R() * 6) * S;
-      fx.fire.emit(x + (R() - 0.5) * 0.4, y + (R() - 0.5) * 0.4, z - 0.2, Math.cos(a) * Math.cos(b) * sp, Math.sin(b) * sp * 0.8 + 1, toward * Math.abs(Math.sin(a)) * sp * 0.6, 0.6 + R() * 0.5, (0.9 + R()) * S, (2.2 + R() * 1.6) * S, FIRE0, FIRE1, (R() - 0.5) * 3);
+      fx.fire.emit(x + (R() - 0.5) * 0.4, y + (R() - 0.5) * 0.4, z - 0.2, Math.cos(a) * Math.cos(b) * sp, Math.sin(b) * sp * 0.8 + 1, toward * Math.abs(Math.sin(a)) * sp * 0.6, 0.45 + R() * 0.35, (0.9 + R()) * S * D, (1.9 + R() * 1.2) * S * D, FIRE0, FIRE1, (R() - 0.5) * 3);
     }
-    for (let i = 0; i < 14 * S; i++) {
+    // smoke: short and thin, so the words show again within a second
+    for (let i = 0; i < 7 * S * D; i++) {
       const a = R() * 6.28, sp = (1 + R() * 2.5) * S;
-      const k = 0.03 + R() * 0.05;
-      fx.smoke.emit(x + (R() - 0.5), y + (R() - 0.5), z - 0.6, Math.cos(a) * sp, Math.sin(a) * sp * 0.6 + 1.2, toward * R() * sp, 1.4 + R() * 1.2, (1.4 + R()) * S, (3.6 + R() * 2.4) * S, [k, k * 0.85, k * 0.9, 0.95], [k * 0.7, k * 0.7, k * 0.8, 0], (R() - 0.5) * 1.2);
+      const k = 0.05 + R() * 0.05;
+      fx.smoke.emit(x + (R() - 0.5), y + (R() - 0.5), z - 0.6, Math.cos(a) * sp, Math.sin(a) * sp * 0.6 + 1.6, toward * R() * sp, 0.6 + R() * 0.5, (1.1 + R() * 0.6) * S, (2.4 + R() * 1.2) * S, [k, k * 0.85, k * 0.9, 0.7], [k * 0.7, k * 0.7, k * 0.8, 0], (R() - 0.5) * 1.2);
     }
     for (let i = 0; i < 40 * S; i++) {
       const a = R() * 6.28, b = R() * 1.5 - 0.3, sp = (7 + R() * 12) * S * 0.8;
@@ -194,7 +234,8 @@ export function createFx(scene) {
   fx.puff = (x, y, z) => { // small dust puff (bounce, miss on ground)
     for (let i = 0; i < 6; i++) fx.smoke.emit(x, y, z, (R() - 0.5) * 2, 0.6 + R(), (R() - 0.5) * 2, 1 + R(), 0.5, 2, [0.25, 0.22, 0.25, 0.6], [0.2, 0.2, 0.22, 0]);
   };
-  fx.update = (dt) => { fx.fire.update(dt); fx.smoke.update(dt); fx.sparks.update(dt); fx.glow.update(dt); fx.rings.update(dt); fx.debris.update(dt); };
-  fx.clear = () => { for (const k of ['fire', 'smoke', 'sparks', 'glow', 'rings', 'debris']) fx[k].clear(); };
+  const ALL = ['fire', 'smoke', 'sparks', 'glow', 'rings', 'hearts', 'stars', 'debris'];
+  fx.update = (dt) => { for (const k of ALL) fx[k].update(dt); };
+  fx.clear = () => { for (const k of ALL) fx[k].clear(); };
   return fx;
 }

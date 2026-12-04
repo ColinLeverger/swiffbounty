@@ -2,23 +2,44 @@
 // police van, props, rain, lights. Static geometry is merged (few draws).
 import * as THREE from 'three';
 import { toon, mergeParts, M4, shared } from './toon.js';
+import { Country } from './country.js';
+import { sm, lp } from './avatar.js';
 
 let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
 
 function sky() {
   const m = new THREE.ShaderMaterial({
-    uniforms: { uTime: shared.uTime },
+    uniforms: { uTime: shared.uTime, uDay: { value: 0 } },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: /* glsl */`
-      varying vec3 vP; uniform float uTime;
+      varying vec3 vP; uniform float uTime, uDay;
       float h(vec2 p){ return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }
+      float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
       void main(){
         vec3 d = normalize(vP); float y = d.y;
-        vec3 c = mix(vec3(.13, .07, .2), vec3(.025, .03, .08), smoothstep(0., .55, y));
-        c += vec3(.45, .16, .12) * exp(-max(y, 0.) * 9.) * .55; // city glow on the horizon
-        // moon
-        vec3 md = normalize(vec3(-.35, .42, 1.)); float mm = dot(d, md);
-        c += vec3(1.1, 1., .85) * smoothstep(.9993, .9996, mm) * 2.2 + vec3(.25, .25, .4) * pow(max(mm, 0.), 90.) * .5;
+        vec3 c;
+        if (uDay < .5) {
+          c = mix(vec3(.13, .07, .2), vec3(.025, .03, .08), smoothstep(0., .55, y));
+          c += vec3(.45, .16, .12) * exp(-max(y, 0.) * 9.) * .55; // city glow on the horizon
+          // stars: one per sky cell at most, twinkling, fading into the city glow
+          vec2 sp = vec2(atan(d.x, d.z) * 60., y * 70.); vec2 id = floor(sp), f = fract(sp) - .5;
+          float r = h(id), tw = .6 + .4 * sin(uTime * (1.5 + r * 3.) + r * 40.);
+          c += vec3(.95, .95, 1.1) * step(.93, r) * smoothstep(.09, .0, length(f + (vec2(h(id + 7.), h(id + 3.)) - .5) * .6)) * tw * 1.6 * smoothstep(.08, .3, y);
+          // moon with a soft halo and two craters
+          vec3 md = normalize(vec3(-.35, .42, 1.)); float mm = dot(d, md);
+          vec3 mx = normalize(cross(md, vec3(0., 1., 0.))), my = cross(mx, md); vec2 mq = vec2(dot(d, mx), dot(d, my)) / .028;
+          float disk = smoothstep(.9993, .9996, mm), crater = smoothstep(.32, .26, length(mq - vec2(.3, .2))) + smoothstep(.2, .15, length(mq + vec2(.35, .1)));
+          c += vec3(1.1, 1., .85) * disk * (2.2 - crater * .7) + vec3(.25, .25, .4) * pow(max(mm, 0.), 90.) * .5;
+        } else {
+          c = mix(vec3(.72, .86, .98), vec3(.26, .55, .92), smoothstep(0., .5, y));
+          vec3 sd = normalize(vec3(-.45, .5, 1.)); float sm_ = dot(d, sd);
+          c += vec3(1.4, 1.3, 1.) * smoothstep(.9988, .9993, sm_) * 1.5 + vec3(.5, .45, .3) * pow(max(sm_, 0.), 40.) * .6;
+          // clouds: flat toon puffs drifting slowly
+          vec2 cp = d.xz / max(y, .06) * 1.4 + vec2(uTime * .02, 0.);
+          float cl = vn(cp) * .6 + vn(cp * 2.3) * .3 + vn(cp * 5.) * .1;
+          float k = smoothstep(.55, .6, cl) * smoothstep(.02, .15, y);
+          c = mix(c, mix(vec3(.82, .86, .93), vec3(1.), smoothstep(.6, .75, cl)) * 1.08, k);
+        }
         gl_FragColor = vec4(c, 1.);
       }`,
     side: THREE.BackSide, depthWrite: false, fog: false,
@@ -287,20 +308,47 @@ export function blobs(scene, n = 5) {
   };
 }
 
+// A police car that comes down the street now and then, lights on, turns at the
+// wall and drives off. Same body as the van's light bar idea, smaller.
+function car() {
+  const P = [];
+  const W = 0xf2f3f7, BLUE = 0x1f3c8a, GLASS = 0x0d1526, TIRE = 0x0a0a0d;
+  P.push([new THREE.BoxGeometry(2.1, 0.8, 4.6), W, M4(0, 0.85, 0)]);
+  P.push([new THREE.BoxGeometry(1.9, 0.7, 2.3), W, M4(0, 1.55, 0.2)]);
+  P.push([new THREE.BoxGeometry(1.92, 0.5, 2.0), GLASS, M4(0, 1.6, 0.2)]);
+  P.push([new THREE.BoxGeometry(2.12, 0.25, 4.62), BLUE, M4(0, 0.85, 0)]);
+  P.push([new THREE.BoxGeometry(1.6, 0.18, 0.1), 0xfff2b0, M4(0, 0.95, 2.31)]);
+  for (const x of [-1, 1]) for (const z of [-1.5, 1.5]) P.push([new THREE.CylinderGeometry(0.42, 0.42, 0.3, 10), TIRE, M4(x, 0.42, z, 0, 0, Math.PI / 2)]);
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(mergeParts(P), toon({ vertexColors: true }, { rim: 0.5 })));
+  const red = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.22, 0.32), new THREE.MeshBasicMaterial({ color: 0xff0000 }));
+  const blue = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.22, 0.32), new THREE.MeshBasicMaterial({ color: 0x0000ff }));
+  red.position.set(0.4, 2.0, 0.2); blue.position.set(-0.4, 2.0, 0.2);
+  g.add(red, blue);
+  return { g, red, blue };
+}
+const CAR_PERIOD = 16;
+
 export class World {
   constructor(scene) {
     this.scene = scene;
     scene.fog = new THREE.FogExp2(0x1c1430, 0.0105);
-    scene.add(sky());
-    scene.add(buildings());
-    scene.add(road());
-    scene.add(curbs());
-    const [poles, heads] = lamps(); scene.add(poles, heads);
-    const [sg, signList] = signs(); scene.add(sg);
-    this.van = van(); this.van.g.position.set(-9.2, 0, -3.6); this.van.g.rotation.y = 0.32; scene.add(this.van.g);
-    scene.add(props());
-    this.rain = rain(); scene.add(this.rain);
-    scene.add(splashes());
+    this.sky = sky(); scene.add(this.sky);
+    // everything that belongs to the city (level 1); the countryside has its own group
+    const city = this.city = new THREE.Group(); scene.add(city);
+    city.add(buildings());
+    city.add(road());
+    city.add(curbs());
+    const [poles, heads] = lamps(); city.add(poles, heads);
+    const [sg, signList] = signs(); city.add(sg);
+    this.van = van(); this.van.g.position.set(-9.2, 0, -3.6); this.van.g.rotation.y = 0.32; city.add(this.van.g);
+    city.add(props());
+    this.rain = rain(); city.add(this.rain);
+    city.add(splashes());
+    this.country = new Country(scene);
+    this.car = car(); scene.add(this.car.g);
+    this.carState = { I: 0, x: 0, z: -80, vz: 0, on: false };
+    this.level = 1;
 
     // lights
     this.hemi = new THREE.HemisphereLight(0x8a86d8, 0x2a1c26, 1.25); scene.add(this.hemi);
@@ -314,31 +362,69 @@ export class World {
     this.blue = new THREE.PointLight(0x1a48ff, 0, 30, 1.3); this.blue.position.set(-9.6, 3.6, -3); scene.add(this.blue);
     this.fire = new THREE.PointLight(0xff7a2a, 25, 14, 1.4); this.fire.position.set(8.4, 2.2, -7); scene.add(this.fire);
     this.flash = new THREE.PointLight(0xffaa55, 0, 40, 1.2); scene.add(this.flash);
+    // the passing car's lights
+    this.carRed = new THREE.PointLight(0xff1020, 0, 26, 1.3); scene.add(this.carRed);
+    this.carBlue = new THREE.PointLight(0x1a48ff, 0, 26, 1.3); scene.add(this.carBlue);
 
     const refl = [];
     for (const [x, z] of LAMPS) refl.push([x - Math.sign(x) * 1.25, z, 1.1, 10, 0xff9a40]);
     for (const [x, y, z, c] of signList) if (z > -60) refl.push([x * 0.9, z, 0.7, 6 + y, c]);
     refl.push([-8.6, -4.2, 1.4, 9, 0xff1020, 1], [-9.6, -2.6, 1.4, 9, 0x2050ff, 2], [8.4, -7, 1.3, 7, 0xff7a2a, 3]);
-    this.refl = reflections(refl); scene.add(this.refl.mesh);
+    this.refl = reflections(refl); city.add(this.refl.mesh);
+    this.setLevel(1);
+  }
+
+  // level 1: the city at night; level 2: the countryside by day (same lights, other settings)
+  setLevel(n) {
+    const day = n === 2;
+    this.level = n;
+    this.city.visible = !day; this.country.group.visible = day;
+    this.sky.material.uniforms.uDay.value = day ? 1 : 0;
+    this.scene.fog.color.set(day ? 0xb9d6ee : 0x1c1430); this.scene.fog.density = day ? 0.0055 : 0.0105;
+    this.hemi.color.set(day ? 0xd8ecff : 0x8a86d8); this.hemi.groundColor.set(day ? 0x6b8a3a : 0x2a1c26); this.hemi.intensity = day ? 1.9 : 1.25;
+    this.moon.color.set(day ? 0xfff0d0 : 0xa6b4ff); this.moon.intensity = day ? 2.6 : 1.1; this.moon.position.set(day ? 12 : -8, day ? 30 : 20, -14);
+    this.wallSpot.intensity = day ? 0 : 30;
+    this.lamp.intensity = day ? 0 : 40; this.lamp2.intensity = day ? 0 : 30;
+  }
+
+  // the passing police car: lights strength I (0-1), position and speed toward the camera
+  drive(T) {
+    const c = this.carState, k = Math.floor((T + 9) / CAR_PERIOD), u = T + 9 - k * CAR_PERIOD, side = k % 2 ? 1 : -1;
+    const turn = sm(4.3, 5.8, u), z = u < 5.8 ? lp(-80, -5, sm(0, 4, u)) : lp(-5, -80, sm(5.8, 9.5, u));
+    const dt = T - (c.t ?? T); c.t = T;
+    c.vz = dt > 0 ? (z - c.z) / dt : 0; // + = toward the wall, away from the camera
+    c.x = side * lp(6.8, 3.6, turn); c.z = z;
+    c.yaw = -side * Math.PI * turn;
+    c.I = sm(0, 2, u) * (1 - sm(8, 9.5, u)); c.on = u < 9.5;
+    return c;
   }
 
   // police lights: alternate on the beat (red on even beats, blue on odd)
   update(T, beat, cam, dt, flashPos, flashK, policeOn) {
     shared.uTime.value = T;
+    const day = this.level === 2;
+    if (day) { policeOn = 0; this.country.update(T, dt); }
     const ph = beat - Math.floor(beat), even = (Math.floor(beat) & 1) === 0;
     const pulse = Math.exp(-ph * 5);
     const r = policeOn * (even ? 0.25 + pulse : 0.08), b = policeOn * (even ? 0.08 : 0.25 + pulse);
     this.red.intensity = 24 * r; this.blue.intensity = 60 * b;
+    // the passing car: its own red/blue, alternating fast, lighting the street
+    const c = this.drive(T), on = Math.sin(T * 9) >= 0, li = c.I * (day ? 0.35 : 1);
+    this.car.g.visible = c.on; this.car.g.position.set(c.x, 0, c.z); this.car.g.rotation.y = c.yaw;
+    this.carRed.position.set(c.x + 0.4, 2.6, c.z); this.carBlue.position.set(c.x - 0.4, 2.6, c.z);
+    this.carRed.intensity = li * (on ? 40 : 4); this.carBlue.intensity = li * (on ? 6 : 70);
+    this.car.red.material.color.setRGB(on ? 3 * c.I + 0.2 : 0.2, 0.03, 0.03); this.car.blue.material.color.setRGB(0.03, 0.06, on ? 0.2 : 3.5 * c.I + 0.2);
     this.van.red.material.color.setRGB(3 * r + 0.15, 0.05, 0.05);
     this.van.blue.material.color.setRGB(0.05, 0.1, 3.5 * b + 0.15);
     shared.rimColor.value.setRGB(0.25 + r * 0.9, 0.3, 0.6 + b * 0.8);
     const fl = 0.85 + 0.15 * Math.sin(T * 17) * Math.sin(T * 7.3);
-    this.fire.intensity = 25 * fl;
+    this.fire.intensity = day ? 0 : 25 * fl;
     const u = this.refl.u; u.uRed.value = r * 1.6; u.uBlue.value = b * 1.8; u.uFire.value = fl; u.uCam.value.copy(cam.position);
     this.flash.intensity = flashK * 22; this.flash.position.copy(flashPos); this.flash.position.z -= 2;
     u.uFlash.value = flashK * 2;
     const A = this.refl.flashAttr.array, i = this.refl.flashIndex * 4;
     A[i] = flashPos.x; A[i + 1] = Math.min(flashPos.z - 1, -1.5); this.refl.flashAttr.needsUpdate = true;
     this.rain.material.uniforms.uCenter.value.set(cam.position.x * 0.5, 0, Math.min(cam.position.z, -10));
+    return c;
   }
 }

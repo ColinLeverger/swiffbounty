@@ -10,7 +10,7 @@ function poster(reason) {
   $('start').hidden = true;
 }
 for (const a of document.querySelectorAll('a.presave')) { if (PRESAVE_URL) a.href = PRESAVE_URL; else a.hidden = true; }
-if (DEMO) $('demo').hidden = false;
+if (DEMO) { $('demo').hidden = false; for (const m of document.querySelectorAll('.demomark')) m.hidden = false; }
 for (const a of document.querySelectorAll('a.site')) a.href = SITE_URL;
 
 function supported() {

@@ -5,7 +5,7 @@
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Police Won't Stop Me · le jeu · Swiff Bounty</title>
-<meta name="description" content="Police Won't Stop Me : le mini-jeu de Swiff Bounty. Une masse, 24 grenades, un mur à faire tomber, en rythme.">
+<meta name="description" content="Police Won't Stop Me : le mini-jeu de Swiff Bounty. Une masse, des grenades ou des cœurs, un mur, des caméras et un patron, en rythme.">
 <meta name="theme-color" content="#0b0a14">
 <link rel="icon" type="image/png" href="../../assets/img/logos/logo-mark.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,10 +27,11 @@ canvas { width: 100%; height: 100%; display: block; }
 /* HUD */
 #top { top: calc(8px + var(--st)); left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); display: grid; grid-template-columns: 1fr minmax(0, 360px) 1fr; gap: 10px; align-items: start; opacity: 0; transition: opacity .3s; }
 body.playing #top { opacity: 1; }
-#ammo { display: flex; flex-wrap: wrap; gap: 1px; max-width: 200px; }
-#ammo i { width: 15px; height: 18px; display: block; transition: opacity .2s, transform .2s; filter: drop-shadow(0 1px 0 #000); }
-#ammo i.spent { opacity: .18; transform: scale(.8); }
+#ammo { display: flex; align-items: center; gap: 6px; justify-self: start; transform-origin: left center; }
+#ammo i { width: 30px; height: 32px; display: block; filter: drop-shadow(0 2px 0 #000); }
 #ammo svg { width: 100%; height: 100%; }
+#ammon { font-size: 26px; color: #fff; min-width: 2ch; }
+#ammo.low #ammon { color: var(--red); animation: blink .5s steps(2) infinite; }
 #wall { text-align: center; }
 #wall .lbl { font-size: 13px; color: #fff; }
 #bar { height: 14px; margin-top: 3px; border: 2px solid #000; border-radius: 9px; background: #2a1414; overflow: hidden; box-shadow: 0 2px 0 #000; }
@@ -43,10 +44,13 @@ body.playing #top { opacity: 1; }
 .chip.dead { border-color: #555; color: #777; text-decoration: line-through; background: rgba(0,0,0,.35); }
 #scorebox { text-align: right; font-size: 13px; }
 #sc { display: block; font-size: 22px; color: var(--yellow); }
-#msg { left: 0; right: 0; top: calc(11% + var(--st)); text-align: center; font-size: clamp(26px, 7.5vmin, 60px); color: var(--gold); padding: 0 12px; opacity: 0; transform-origin: center; }
-#msg.show { opacity: 1; }
-#msg.good { color: var(--yellow); } #msg.bad { color: #fff; } #msg.big { color: var(--gold); font-size: clamp(30px, 9vmin, 76px); } #msg.blue { color: #8fc3ff; }
-#sub { left: 0; right: 0; top: calc(11% + var(--st) + clamp(34px, 9vmin, 72px)); text-align: center; font: 800 clamp(15px, 3.6vmin, 24px)/1.2 Inter, sans-serif; padding: 0 16px; }
+/* one message at a time: the big line with its sub-line stacked under it, never overlapping */
+#say { left: 0; right: 0; top: calc(13% + var(--st)); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 max(12px, 50vw - 430px); text-align: center; opacity: 0; transition: opacity .15s; }
+#say.show { opacity: 1; }
+#msg { font-size: clamp(26px, 7vmin, 58px); line-height: 1.05; text-wrap: balance; color: var(--gold); transform-origin: center; }
+#msg.good { color: var(--yellow); } #msg.bad { color: #fff; } #msg.big { color: var(--gold); font-size: clamp(28px, 8.4vmin, 72px); } #msg.blue { color: #8fc3ff; }
+#sub { font: 800 clamp(15px, 3.4vmin, 23px)/1.2 Inter, sans-serif; }
+#sub:empty { display: none; }
 #tip { left: 0; right: 0; bottom: calc(22px + var(--sb)); text-align: center; font: 800 clamp(15px, 3.4vmin, 22px)/1.25 Inter, sans-serif; padding: 0 70px; opacity: 0; transition: opacity .2s; }
 #tip.show { opacity: 1; }
 #beat { left: 50%; bottom: calc(68px + var(--sb)); width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--gold); border: 2px solid #000; opacity: 0; box-shadow: 0 0 14px var(--gold); }
@@ -73,7 +77,19 @@ body.fallback #mute { display: none; }
 .screen { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center;
   padding: calc(20px + var(--st)) calc(18px + var(--sr)) calc(20px + var(--sb)) calc(18px + var(--sl)); background: radial-gradient(ellipse at 50% 40%, rgba(11,10,20,.25), rgba(11,10,20,.88) 75%); overflow: auto; }
 .screen[hidden], [hidden] { display: none !important; }
-#demo { position: fixed; bottom: calc(var(--sb) + 68px); right: calc(var(--sr) + 12px); z-index: 30; font: 700 11px Inter, sans-serif; letter-spacing: .08em; color: #0b0a14; background: var(--gold); padding: 3px 8px; border-radius: 99px; pointer-events: none; }
+/* the DÉMO badge shows during play only; the screens carry a small mark in their footer instead */
+#demo { position: fixed; top: calc(var(--st) + 92px); right: calc(var(--sr) + 10px); z-index: 3; font: 700 11px Inter, sans-serif; letter-spacing: .08em; color: #0b0a14; background: var(--gold); padding: 3px 8px; border-radius: 99px; pointer-events: none; }
+body:not(.playing) #demo { display: none; }
+.foot { font-size: 13px !important; color: #a9a2c4 !important; }
+.pick { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.picklbl { width: 100%; font: 800 12px/1 Inter, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #cfc9e6; }
+.opt { font: 800 15px/1 Inter, sans-serif; padding: 10px 14px; border: 2px solid #000; border-radius: 12px; background: rgba(255,255,255,.12); color: #fff; cursor: pointer; box-shadow: 0 3px 0 #000; }
+.opt[aria-pressed="true"] { background: var(--yellow); color: #000; }
+.opt[data-mode="amour"][aria-pressed="true"] { background: #ff5c8a; color: #fff; }
+.opt:disabled { opacity: .55; cursor: not-allowed; }
+.opt:focus-visible { outline: 3px solid #48f0ff; outline-offset: 2px; }
+.btn.green { background: #7bc24a; }
+#end #next { font-size: clamp(16px, 2.4vh, 20px); padding: 12px 22px; white-space: nowrap; }
 .screen .logo { width: min(64vw, 32vh, 320px); filter: drop-shadow(0 6px 12px rgba(0,0,0,.6)); }
 .screen h1 { margin: 0; font-size: clamp(30px, 8.5vmin, 66px); line-height: 1; color: var(--gold); }
 .stripes { width: min(72vw, 340px); height: 15px; background: linear-gradient(var(--red) 0 33.3%, var(--yellow) 33.3% 66.6%, var(--green) 66.6%); border-radius: 2px; }
@@ -102,8 +118,9 @@ body.ready #load, body.ready #loadpct { display: none; }
 @keyframes hot { 50% { transform: scale(1.06); } }
 #poster { background: radial-gradient(ellipse at 50% 30%, #2a1630, #0b0a14 70%); }
 a { color: var(--yellow); }
-@media (max-aspect-ratio: 1/1) { #meter { top: 50%; height: 34%; } #msg { top: 60%; } #sub { top: calc(60% + clamp(34px, 9vmin, 72px)); } }
-@media (max-width: 520px) { #ammo { max-width: 134px; } #top { grid-template-columns: 1fr 1.3fr 1fr; gap: 6px; } #ammo i { width: 10px; height: 13px; } #sc { font-size: 18px; } .chip { font-size: 8.5px; padding: 3px 5px; } #tip { padding: 0 60px; } }
+@media (max-aspect-ratio: 1/1) { #meter { top: 50%; height: 34%; } #say { top: calc(57% + var(--st)); } .screen .logo { width: min(50vw, 22vh, 260px); } .screen { gap: 10px; } }
+@media (max-width: 520px) { #top { grid-template-columns: 1fr 1.3fr 1fr; gap: 6px; } #ammo i { width: 24px; height: 26px; } #ammon { font-size: 22px; } #sc { font-size: 18px; } .chip { font-size: 8.5px; padding: 3px 5px; } #tip { padding: 0 60px; } .opt { font-size: 14px; padding: 9px 11px; } .screen p { font-size: 14px; } }
+@media (max-height: 760px) { .screen .logo { width: min(40vw, 16vh, 220px); } .screen h1 { font-size: clamp(26px, 6.5vmin, 54px); } }
 @media (prefers-reduced-motion: reduce) { #hpfill { transition: none; } }
 </style>
 </head>
@@ -112,13 +129,12 @@ a { color: var(--yellow); }
 <div id="v"><canvas id="c" aria-label="Jeu Police Won't Stop Me"></canvas></div>
 
 <div class="h" id="top" aria-live="polite">
-  <div id="ammo" aria-label="Grenades restantes"></div>
-  <div id="wall"><div class="lbl display stroke">LE MUR</div><div id="bar"><div id="hpfill"></div></div>
+  <div id="ammo" aria-label="Grenades restantes"><i id="ammoi"></i><span id="ammon" class="display stroke">24</span></div>
+  <div id="wall"><div class="lbl display stroke" id="lbl">LE MUR</div><div id="bar"><div id="hpfill"></div></div>
     <div id="words"><span class="chip">CAPITALISME</span><span class="chip">AUTORITARISME</span><span class="chip">RÉPRESSION</span></div></div>
   <div id="scorebox" class="display stroke">SCORE<span id="sc">0</span></div>
 </div>
-<div class="h display stroke" id="msg"></div>
-<div class="h stroke" id="sub"></div>
+<div class="h" id="say"><div class="display stroke" id="msg"></div><div class="stroke" id="sub"></div></div>
 <div class="h stroke" id="tip"></div>
 <div class="h" id="beat"></div>
 <div class="h display stroke" id="onbeat"></div>
@@ -132,13 +148,22 @@ a { color: var(--yellow); }
   <img class="logo" alt="Swiff Bounty" src="assets/logo.png">
   <h1 class="display stroke">POLICE WON'T STOP ME</h1>
   <div class="stripes"></div>
-  <p>Une masse, <span id="ng">24</span> grenades. Fais exploser les <b>mots du mur</b> avant d’être à court.</p>
-  <p><b>1<sup>er</sup> toucher</b> : la direction. <b>2<sup>e</sup></b> : la hauteur, et ça part. Tape sur le temps : chaque <b>ON BEAT</b> fait monter la série jusqu’à <b>×3</b>, et la musique s’ouvre.</p>
+  <p id="pitch">Une masse, des grenades. Fais tomber le mur, casse les caméras de l’hélico, puis fais sauter la fortune du patron.</p>
+  <p class="howto"><b>1<sup>er</sup> toucher</b> : la direction. <b>2<sup>e</sup></b> : la hauteur. Tape sur le temps : la série monte jusqu’à <b>×3</b>. Contre le patron, <b>touche ses objets</b> en vol.</p>
+  <div class="pick" role="group" aria-label="Mode">
+    <button type="button" class="opt" data-mode="amour" aria-pressed="false">Mode amour 💘</button>
+    <button type="button" class="opt" data-mode="grenade" aria-pressed="true">Mode grenade 💣</button>
+  </div>
+  <div class="pick" role="group" aria-label="Choisir un niveau">
+    <span class="picklbl">Choisir un niveau</span>
+    <button type="button" class="opt" data-level="1" aria-pressed="true">1 · La ville</button>
+    <button type="button" class="opt" data-level="2" aria-pressed="false">2 · La campagne</button>
+  </div>
   <p class="daily" id="daily"></p>
   <p class="chal display stroke" id="chal" hidden></p>
   <div id="load"><div id="loadbar"></div></div><div id="loadpct">0 %</div>
   <button class="btn" id="go" type="button" disabled>Chargement…</button>
-  <a class="site small" href="../../">← Retour au site</a>
+  <p class="foot"><a class="site" href="../../">← Retour au site</a><span class="demomark" hidden> · DÉMO, son provisoire</span></p>
 </section>
 
 <section class="screen" id="end" hidden>
@@ -149,16 +174,22 @@ a { color: var(--yellow); }
   <div class="score" id="es">0</div>
   <div class="rec">Record : <span id="eb">0</span></div>
   <p class="chal display stroke" id="cres" hidden></p>
+  <button class="btn green" id="next" type="button" hidden>NIVEAU 2 · LA CAMPAGNE ➜</button>
   <label class="name">Ton prénom pour le défi <input id="name" type="text" autocomplete="given-name" spellcheck="false" placeholder="facultatif"></label>
-  <p><b>Police Won't Stop Me</b>, le nouveau son de Swiff Bounty. Sois prêt à la sortie.</p>
+  <p class="song"><b>Police Won't Stop Me</b>, le nouveau son de Swiff Bounty. Sois prêt à la sortie.</p>
   <div class="row">
     <a class="btn red presave" href="#" target="_blank" rel="noopener">Pré-enregistrer</a>
     <button class="btn alt" id="share" type="button">Partager</button>
+  </div>
+  <div class="pick" role="group" aria-label="Mode">
+    <button type="button" class="opt" data-mode="amour" aria-pressed="false">Mode amour 💘</button>
+    <button type="button" class="opt" data-mode="grenade" aria-pressed="true">Mode grenade 💣</button>
   </div>
   <div class="row">
     <button class="btn ghost" id="again" type="button">Rejouer</button>
     <a class="btn ghost site" href="../../">Retour au site</a>
   </div>
+  <p class="foot demomark" hidden>DÉMO, son provisoire</p>
 </section>
 
 <section class="screen" id="poster" hidden>

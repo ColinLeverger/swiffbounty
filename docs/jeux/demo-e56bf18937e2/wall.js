@@ -60,7 +60,7 @@ export class Wall {
     this.bricks.forEach((b, i) => rest.set([b.x, b.y, b.r1], i * 3));
     geo.setAttribute('aRest', new THREE.InstancedBufferAttribute(rest, 3));
     const mat = toon({ color: 0xffffff });
-    const u = { gTex: { value: this.gTex }, dTex: { value: this.dTex }, uGlow: { value: 0 } };
+    const u = { gTex: { value: this.gTex }, dTex: { value: this.dTex }, uGlow: { value: 0 }, uIvy: { value: 0 } };
     this.uniforms = u;
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, u);
@@ -69,8 +69,9 @@ export class Wall {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWall = vec3(aRest.xy + position.xy, aRest.z); vFront = step(position.z, -0.3); vLoc = position.xy;');
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform sampler2D gTex, dTex; uniform float uGlow; varying vec3 vWall; varying float vFront; varying vec2 vLoc;
-          float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`)
+          uniform sampler2D gTex, dTex; uniform float uGlow, uIvy; varying vec3 vWall; varying float vFront; varying vec2 vLoc;
+          float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+          float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 q = vWall.xy;
           float grain = .82 + .3 * h21(floor(q * 6.)) * h21(floor(q * 1.7) + vWall.z);
@@ -86,6 +87,16 @@ export class Wall {
           vec4 g = vec4(0.);
           if (vFront > .5 && gu.x > 0. && gu.x < 1. && gu.y > 0. && gu.y < 1.) g = texture2D(gTex, gu);
           diffuseColor.rgb = mix(diffuseColor.rgb, g.rgb, g.a);
+          if (uIvy > .5) { // level 2: ivy climbs from the ground, hangs from the top, covers the sides
+            float reach = max(max(smoothstep(11., 13.2, q.y), smoothstep(2.6, .6, q.y)), smoothstep(6.2, 9.5, abs(q.x)));
+            float n = vn(q * .7) * .65 + vn(q * 2.1) * .35;
+            vec2 lc = q * vec2(3.2, 4.); vec2 id = floor(lc), f = fract(lc) - .5;
+            float r = h21(id), leaf = smoothstep(.5, .36, length((f + (vec2(h21(id + 3.), r) - .5) * .4) * vec2(1., 1.35)));
+            float ivy = step(.62 - reach * .5, n) * max(leaf, step(.75, n)) * vFront;
+            vec3 green = mix(vec3(.13, .33, .08), vec3(.3, .58, .15), r) * (.75 + .35 * leaf);
+            if (r > .985) green = vec3(1., .55, .75);
+            diffuseColor.rgb = mix(diffuseColor.rgb, green, ivy);
+          }
           vec2 du = vec2((${DX0.toFixed(2)} - q.x) / ${DW.toFixed(2)}, q.y / ${DH.toFixed(2)});
           vec4 d = texture2D(dTex, du);
           diffuseColor.rgb = mix(diffuseColor.rgb, d.rgb, d.a * mix(.55, 1., vFront));`)
@@ -220,6 +231,11 @@ export class Wall {
         const v = (10 - Math.hypot(b.x, b.y - 3.5)) * 1.3 + b.r1 * 4;
         x += b.x * (0.6 + b.r2 * 0.6) * boom * 1.6; z = v * boom * (b.r2 > 0.7 ? -0.9 : 1); y = b.y + ((b.y - 2.5) * 1.2 + b.r3 * 4) * boom - 6 * boom * boom;
         if (y < 0.2) { const ww = Math.min(boom, 1.5); y = 0.2 + b.r3 * 0.3; x = b.x * (1.5 + b.r2); z = b.r2 > 0.7 ? -1 - b.r1 * 4 : 1 + v * 0.5 * ww; } else { rx = boom * (b.r2 - 0.5) * 9; rz = boom * (b.r3 - 0.5) * 9; }
+      } else if (won) { // the rest of the wall crumbles from the middle outward into a low rubble line
+        const a = Math.max(0, boom - 0.15 - (Math.hypot(b.x, b.y - 3.5) - 7) * 0.07 - b.r2 * 0.3);
+        y = b.y - 9 * a * a; z = -(0.4 + b.r1 * 2.5) * Math.min(a, 1); x += (b.r2 - 0.5) * 1.5 * Math.min(a, 1);
+        rx = a * 5 * (b.r3 - 0.5); rz = a * 3 * (b.r1 - 0.5);
+        if (y < 0.2 + b.r3 * 0.5) { y = 0.2 + b.r3 * 0.5; z = -0.6 - b.r1 * 2.6; x = b.x + (b.r2 - 0.5) * 1.5; rx = b.r2 * 2; rz = b.r3 - 0.5; }
       } else if (b.gone >= 0 && T >= b.gone) {
         const a = T - b.gone;
         z = -(0.4 + b.r1 * 2.2) * Math.min(a, 1); y = b.y - 8 * a * a; x += (b.r2 - 0.5) * 2 * Math.min(a, 1); rx = a * 4 * (b.r3 - 0.5);
