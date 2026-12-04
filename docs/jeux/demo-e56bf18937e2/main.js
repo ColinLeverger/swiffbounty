@@ -166,13 +166,13 @@ export async function start(assets) {
     flights: () => game.balls.filter((b) => b.on).map((b) => { const e = game.ballPos(b, b.short ? b.land : 1, game._v2.clone()); return { x: e.x, y: e.y, z: e.z, bx: b.x, by: b.y }; }),
     // screen positions (CSS px) of the luxury items in flight
     items: () => { const n = game.boss.livePoints(); return game.boss.live.slice(0, n).map((it, i) => ({ id: it.id, u: it.u, ...toScreen(game.camera, game.boss.pts[i], game._v3) })); },
-    // current aims [x, y] for test.throwAt: a weak spot, a hanging camera or drone, the shield of a wall cop
+    // current aims [x, y] for test.throwAt: a weak spot, a hanging camera or drone, the wall right behind a cop
     // (it blocks). Each predicts where the target will be when the shot gets there (the flight).
     spotAim(i, lead = 1) { game.boss.spot(i, game.T + lead, game._v3); return [game._v3.x, game._v3.y]; },
     camAim(i, lead = 0.945) { const p = game.heli.camAt(i, game.T + lead); return [p.x, p.y]; },
     // a high shot that lands on the wall right behind cop i (it clears his shield): love-mode contagion
-    nearAim(i) { const T0 = game.T; game.T += 1; const x = game.copX(i); game.T = T0; return [x, 9.5]; },
-    shieldAim(i) { const T0 = game.T; game.T += 0.41; const x = game.copX(i); game.T = T0; return [x / 0.41, 2]; },
+    wallAboveCop(i) { const T0 = game.T; game.T += 1; const x = game.copX(i); game.T = T0; return [x, 9.5]; },
+    wallBehindCop(i) { const T0 = game.T; game.T += 0.41; const x = game.copX(i); game.T = T0; return [x / 0.41, 2]; },
     // a low shot that meets crossing cow i on level 2 (the shot crosses her path ~0.23 s after the throw)
     cowAim(i) { const x = game.world.country.laneX(i, game.T + 0.233)[0]; return [x / 0.233, 2]; },
     unlocked, theme: () => game.theme.id, level: () => level,

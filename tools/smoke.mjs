@@ -198,13 +198,13 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
   // a shot into the first cop's shield: blocked; he stays standing, shield up, and blocks the next one too
   const blockCheck = async (tag) => {
     const b0 = await state();
-    await throwAt(['shieldAim', 0]);
+    await throwAt(['wallBehindCop', 0]);
     let b1 = await state();
     check(b1.blocks === b0.blocks + 1, `${name} ${tag}: the shield did not block (blocks ${b0.blocks} -> ${b1.blocks})`);
     check(b1.copStand[0] && b1.cops === b0.cops, `${name} ${tag}: the cop is not standing with his shield up after a block (${JSON.stringify(b1.copStand)})`);
     check(!b1.warm.some((w) => w), `${name} ${tag}: a shield hit set off the love contagion (${b1.warm})`);
     await step(0.15); await shot(tag);
-    await throwAt(['shieldAim', 0]);
+    await throwAt(['wallBehindCop', 0]);
     b1 = await state();
     check(b1.blocks === b0.blocks + 2 && b1.copStand[0], `${name} ${tag}: the cop stopped blocking after a block (blocks ${b0.blocks} -> ${b1.blocks})`);
     await p.evaluate(() => { test.game.ammo += 2; }); // the two test shots are given back: the run goes on as the average player's
@@ -300,13 +300,13 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
   await blockCheck('21-amour-shield-block');
   // love contagion: a wall impact right behind the cop warms him up (cosmetic) ...
   let c0 = await state();
-  await throwAt(['nearAim', 0], 0, 1.25);
+  await throwAt(['wallAboveCop', 0], 0, 1.25);
   let c1 = await state();
   check(c1.warm[0] && c1.blocks === c0.blocks, `${name}: a wall hit next to the cop did not set off the contagion (warm ${c1.warm}, blocks ${c0.blocks} -> ${c1.blocks})`);
   await shot('21b-amour-contagion');
   // ... and his shield still blocks while he is warm
   c0 = await state();
-  await throwAt(['shieldAim', 0], 0, 0.5);
+  await throwAt(['wallBehindCop', 0], 0, 0.5);
   check((await state()).warm[0], `${name}: the contagion ended before the shield test`);
   await step(0.3);
   c1 = await state();
