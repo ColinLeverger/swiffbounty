@@ -58,7 +58,7 @@ export class Hud {
 }
 
 // ---- share image (canvas composite, reusing V1's title card idea) ----
-export async function shareImage(shot, logo, score, won) {
+export async function shareImage(shot, logo, score, won, day) {
   const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d');
   x.fillStyle = '#0b0a14'; x.fillRect(0, 0, W, H);
@@ -75,13 +75,15 @@ export async function shareImage(shot, logo, score, won) {
   ['#f04a23', '#f9e93b', '#6a8435'].forEach((k, i) => { x.fillStyle = k; x.fillRect(W / 2 - 330, 970 + i * 16, 660, 16); });
   title(won ? 'MUR DÉTRUIT !' : 'LE MUR A TENU…', 1110, 64, '#fff');
   x.font = '700 54px Inter, sans-serif'; x.fillStyle = '#f9e93b'; x.fillText(`Score : ${score.toLocaleString('fr-FR')}`, W / 2, 1195);
-  x.font = '500 34px Inter, sans-serif'; x.fillStyle = '#cfcbe0'; x.fillText('Bats mon score : ' + SHARE_URL.replace(/^https?:\/\//, ''), W / 2, 1280);
+  x.font = '700 40px Inter, sans-serif'; x.fillStyle = '#fff'; x.fillText(`Bats mes ${score.toLocaleString('fr-FR')} points, mur du ${day}`, W / 2, 1262, W * 0.92);
+  x.font = '500 32px Inter, sans-serif'; x.fillStyle = '#cfcbe0'; x.fillText(SHARE_URL.replace(/^https?:\/\//, '').replace(/\/$/, ''), W / 2, 1312, W * 0.92);
   return new Promise((res) => c.toBlob(res, 'image/png'));
 }
 
-export async function share(blob, score) {
+// url: the challenge link (this page + ?d=&s=&n=)
+export async function share(blob, score, url, day) {
   const file = new File([blob], 'police-wont-stop-me.png', { type: 'image/png' });
-  const data = { title: TITLE, text: `J'ai fait ${score} points sur ${TITLE} de Swiff Bounty. À toi !`, url: SHARE_URL, files: [file] };
+  const data = { title: TITLE, text: `J'ai fait ${score.toLocaleString('fr-FR')} points sur ${TITLE} de Swiff Bounty (mur du ${day}). Bats-moi :`, url, files: [file] };
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share(data); return 'shared'; } catch (e) { if (e.name === 'AbortError') return 'cancel'; }
   }

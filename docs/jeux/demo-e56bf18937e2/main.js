@@ -2,9 +2,14 @@
 import { Game } from './game.js';
 import { Audio } from './audio.js';
 import { Hud, shareImage, share, fr } from './hud.js';
-import { TITLE, RULES } from './config.js';
+import { TITLE, RULES, SHARE_URL, STORAGE_KEY } from './config.js';
+import { readChallenge, challengeUrl, cleanName, NAME_MAX } from './challenge.js';
+import { today } from './seed.js';
 
 const $ = (id) => document.getElementById(id);
+const pts = (n) => n.toLocaleString('fr-FR');
+const longDate = (d) => { const [y, m, j] = d.split('-').map(Number); return new Date(y, m - 1, j).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }); };
+const NAME_KEY = STORAGE_KEY + '-name';
 
 export async function start(assets) {
   const audio = new Audio(assets.musicUrl);
@@ -12,6 +17,22 @@ export async function start(assets) {
   const game = new Game($('c'), assets, audio, hud);
   for (const img of document.querySelectorAll('img.logo')) img.src = assets.logo.src;
   $('ng').textContent = RULES.grenades;
+
+  // daily wall, or the wall of the challenge link (even another day's)
+  const ch = readChallenge(location.search), day = today();
+  game.seed = ch ? ch.date : day;
+  $('daily').textContent = fr(game.seed === day ? `Mur du jour : ${longDate(day)}` : `Mur du ${longDate(game.seed)}`);
+  if (ch && ch.score) {
+    $('chal').textContent = `Bats les ${pts(ch.score)} ${ch.name ? 'de ' + ch.name : 'd’un ami'}`;
+    $('chal').hidden = false;
+  }
+  let myName = '';
+  try { myName = cleanName(localStorage.getItem(NAME_KEY)); } catch (_) { /* private mode */ }
+  $('name').maxLength = NAME_MAX; $('name').value = myName;
+  $('name').addEventListener('change', () => {
+    myName = cleanName($('name').value); $('name').value = myName;
+    try { localStorage.setItem(NAME_KEY, myName); } catch (_) { /* private mode */ }
+  });
 
   let manual = false, last = null, running = true, shot = null;
 
@@ -21,6 +42,11 @@ export async function start(assets) {
     $('es').textContent = game.score.toLocaleString('fr-FR');
     $('eb').textContent = fr(game.best.toLocaleString('fr-FR') + (game.newBest && game.score > 0 ? ' · nouveau record !' : ''));
     $('end').classList.toggle('won', won);
+    const beat = ch && ch.score && game.score > ch.score, need = ch && ch.score ? ch.score - game.score + 1 : 0;
+    $('cres').hidden = !(ch && ch.score);
+    $('cres').textContent = fr(beat ? 'Tu l’as battu, renvoie‑lui !' : `Encore ${pts(need)} point${need > 1 ? 's' : ''} pour battre ${ch && ch.name ? ch.name : 'ton ami'}`);
+    $('cres').classList.toggle('beat', !!beat);
+    $('share').classList.toggle('hot', !!beat);
     $('end').hidden = false;
     hud.playing(false);
     shot = game.snapshot();
@@ -41,8 +67,9 @@ export async function start(assets) {
   $('share').addEventListener('click', async () => {
     $('share').disabled = true;
     try {
-      const blob = await shareImage(shot, assets.logo, game.score, game.st === 'win');
-      const r = await share(blob, game.score);
+      const url = challengeUrl(SHARE_URL, game.seed, game.score, myName);
+      const blob = await shareImage(shot, assets.logo, game.score, game.st === 'win', longDate(game.seed));
+      const r = await share(blob, game.score, url, longDate(game.seed));
       if (r === 'downloaded') $('share').textContent = 'Image enregistrée';
     } finally { $('share').disabled = false; }
   });
@@ -59,7 +86,7 @@ export async function start(assets) {
   // tap anywhere on the play area; Space / Enter
   $('v').addEventListener('pointerdown', (e) => { if (e.button > 0) return; e.preventDefault(); game.tap(); });
   addEventListener('keydown', (e) => {
-    if ((e.code === 'Space' || e.code === 'Enter') && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'A') { e.preventDefault(); if (!e.repeat) game.tap(); }
+    if ((e.code === 'Space' || e.code === 'Enter') && !/^(BUTTON|A|INPUT)$/.test(e.target.tagName)) { e.preventDefault(); if (!e.repeat) game.tap(); }
   });
   addEventListener('resize', () => game.resize());
 
@@ -89,6 +116,7 @@ export async function start(assets) {
       st: game.st, hp: game.hp, ammo: game.ammo, score: game.score, shots: game.shots, cops: game.copsOn, tx: game.tx, ty: game.ty,
       words: game.wall.words.map((w) => ({ text: w.text, y: w.y, w: w.w, hp: w.hp, hits: w.hits, mx: w.mx, g: w.g })),
       inFlight: game.inFlight(), chain: game.chain, level: game.level(), filterHz: Math.round(audio.filterHz()),
+      seed: game.seed, copP: game.copP.map((c) => [c.w, c.ph, c.amp].map((v) => +v.toFixed(4))), ph: game.wall.words.map((w) => +w.ph.toFixed(4)),
       calls: game.renderer.info.render.calls, tris: game.renderer.info.render.triangles, shown: game.shown, title: TITLE,
     }),
   };

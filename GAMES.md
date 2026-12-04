@@ -17,7 +17,7 @@ then build game 2 on the same engine.
 
 | # | Song | Game | Folder | State |
 |---|------|------|--------|-------|
-| 1 | Police Won't Stop Me | Burst the wall (hammer golf, words as targets, beat sync) | `docs/jeux/demo-e56bf18937e2/` | Unlisted demo, placeholder music |
+| 1 | Police Won't Stop Me | Burst the wall (hammer golf, words as targets, beat sync, on-beat streak that opens the music, daily wall, challenge links) | `docs/jeux/demo-e56bf18937e2/` | Unlisted demo, placeholder music |
 | 2 | TBD | TBD | — | — |
 | 3 | TBD | TBD | — | — |
 | 4 | TBD | TBD | — | — |
@@ -60,7 +60,17 @@ then build game 2 on the same engine.
 
 Game 1's modules split into two groups. Generic: `toon.js`, `post.js`, `fx.js`,
 `audio.js`, `avatar.js` (Swiff's rig), the beat clock, `boot.js`, the HUD and share
-image. Specific to game 1: `game.js`, `wall.js`, `cops.js`, `world.js`.
+image, and three small modules written to be reused as they are:
+
+- `seed.js`: a PRNG seeded by a string, and the local date. Same date, same run: the
+  "wall of the day" everyone plays.
+- `challenge.js`: the challenge link codec (`?d=YYYYMMDD&s=<score>&n=<name>`). It
+  validates the date, clamps the score and strips the name to letters, digits and
+  spaces (16 at most). The page still renders the name with `textContent` only.
+- `musicfilter.js`: routes the music element through a low-pass filter and a gain, so
+  the music opens up as the player does well. Create it inside the first tap (iOS).
+
+Specific to game 1: `game.js`, `wall.js`, `cops.js`, `world.js`.
 
 Recommendation: start game 2 by copying game 1's folder. Move the generic modules to
 `docs/jeux/_engine/` only when game 2 actually reuses them unchanged. Extracting an
@@ -70,6 +80,10 @@ engine before a second game exists would be guessing its needs.
 
 - 2026-12-04: the demo is tested on Firefox and iOS. The friend who wrote V1 agreed
   to the rework and to the reuse of his avatar mesh.
+- 2026-12-04: game 1 gets rhythm at the core (no dead time, up to 2 shots in the air,
+  on-beat streak up to x3 that opens a low-pass filter on the music, hit-stop) and
+  "challenge a friend" (daily seeded wall, challenge links). 24 shots per run now.
+  The music now plays through WebAudio: check it again on iOS Safari before release.
 
 ## Open
 

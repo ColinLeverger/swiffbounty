@@ -93,6 +93,13 @@ body.ready #load, body.ready #loadpct { display: none; }
 #end .rec { font: 600 14px Inter, sans-serif; color: #cfc9e6; }
 #end h1 { color: #fff; } #end.won h1 { color: var(--gold); }
 .small { font-size: 13px !important; color: #a9a2c4 !important; }
+.screen p.daily { font: 800 13px/1 Inter, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); padding: 6px 12px; border: 2px solid var(--gold); border-radius: 99px; background: rgba(0,0,0,.45); }
+.screen p.chal { font-size: clamp(20px, 3.2vh, 28px); color: #48f0ff; line-height: 1.15; overflow-wrap: anywhere; }
+#cres.beat { color: var(--gold); }
+.name { display: flex; flex-direction: column; align-items: center; gap: 4px; font: 600 13px Inter, sans-serif; color: #cfc9e6; }
+.name input { font: 600 16px Inter, sans-serif; width: min(220px, 70vw); padding: 8px 12px; border: 2px solid #000; border-radius: 10px; background: #fff; color: #000; text-align: center; -webkit-user-select: text; user-select: text; }
+.btn.hot { background: var(--gold); box-shadow: 0 0 0 3px #000, 0 0 22px var(--gold); animation: hot 1s ease-in-out infinite; }
+@keyframes hot { 50% { transform: scale(1.06); } }
 #poster { background: radial-gradient(ellipse at 50% 30%, #2a1630, #0b0a14 70%); }
 a { color: var(--yellow); }
 @media (max-aspect-ratio: 1/1) { #meter { top: 50%; height: 34%; } #msg { top: 60%; } #sub { top: calc(60% + clamp(34px, 9vmin, 72px)); } }
@@ -127,6 +134,8 @@ a { color: var(--yellow); }
   <div class="stripes"></div>
   <p>Une masse, <span id="ng">24</span> grenades. Fais exploser les <b>mots du mur</b> avant d’être à court.</p>
   <p><b>1<sup>er</sup> toucher</b> : la direction. <b>2<sup>e</sup></b> : la hauteur, et ça part. Tape sur le temps : chaque <b>ON BEAT</b> fait monter la série jusqu’à <b>×3</b>, et la musique s’ouvre.</p>
+  <p class="daily" id="daily"></p>
+  <p class="chal display stroke" id="chal" hidden></p>
   <div id="load"><div id="loadbar"></div></div><div id="loadpct">0 %</div>
   <button class="btn" id="go" type="button" disabled>Chargement…</button>
   <a class="site small" href="../../">← Retour au site</a>
@@ -139,6 +148,8 @@ a { color: var(--yellow); }
   <p id="ep"></p>
   <div class="score" id="es">0</div>
   <div class="rec">Record : <span id="eb">0</span></div>
+  <p class="chal display stroke" id="cres" hidden></p>
+  <label class="name">Ton prénom pour le défi <input id="name" type="text" autocomplete="given-name" spellcheck="false" placeholder="facultatif"></label>
   <p><b>Police Won't Stop Me</b>, le nouveau son de Swiff Bounty. Sois prêt à la sortie.</p>
   <div class="row">
     <a class="btn red presave" href="#" target="_blank" rel="noopener">Pré-enregistrer</a>

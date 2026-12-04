@@ -6,6 +6,7 @@ import { Avatar, pose, placement, cl, sm, lp } from './avatar.js';
 import { World, blobs } from './world.js';
 import { Wall } from './wall.js';
 import { Cop, NONE } from './cops.js';
+import { rng, today } from './seed.js';
 import { createFx } from './fx.js';
 import { createPost } from './post.js';
 import { toon, mergeParts, M4 } from './toon.js';
@@ -62,6 +63,7 @@ export class Game {
     this.T = 0; this.st = 'start'; this.ts = 0; this.timeScale = 1; this.slowLeft = 0;
     this.lastBeat = 0; this.shake = 0; this.flashK = 0; this.white = 0;
     this.blasts = [];
+    this.seed = today(); // daily wall: the layout of a run comes from the date
     this.newRound(false);
     this.st = 'start';
     this.resize();
@@ -69,12 +71,16 @@ export class Game {
 
   // ---- round ----
   newRound(go = true) {
+    // same date, same run: markers, sway, cop patrols. Run time restarts at 0 so they line up.
+    const rnd = rng('pwsm:' + this.seed);
+    this.T = 0;
+    this.copP = [0, 1].map(() => ({ w: 0.6 + rnd() * 0.5, ph: rnd() * 6.283, amp: 4.6 + rnd() * 1.2 }));
     this.ammo = RULES.grenades; this.hp = RULES.wallHp; this.score = 0; this.combo = 0; this.shots = 0;
     for (const b of this.balls) b.on = false;
     this.chain = 0; this.launchT = -9; this.lastHitT = 0; this.stopT = 0; this.audio.setOpen(0); this.hud.streak(0, 1);
     this.blasts.length = 0; this.shake = 0; this.winT = this.loseT = 0; this.shown = false; this.phi = -0.12;
     this.tx = 0; this.ty = 0.5; this.taps = 0; this.copsOn = 0; this.copEnter = [0, 0]; this.white = 0; this.timeScale = 1; this.slowLeft = 0;
-    this.wall.reset(); this.fx.clear();
+    this.wall.reset(rnd); this.fx.clear();
     this.hud.msgUntil = 1e-9; this.hud.tick(1);
     this.computeTicks();
     if (go) this.set('aimX');
@@ -126,7 +132,7 @@ export class Game {
   }
 
   copX(i) {
-    const T = this.T, patrol = i === 0 ? Math.sin(T * 0.75) * 5.2 : Math.sin(T * 1.05 + 2.6) * 5.6;
+    const T = this.T, c = this.copP[i], patrol = Math.sin(T * c.w + c.ph) * c.amp;
     const k = sm(0, 1.4, T - this.copEnter[i]);
     return lp(i === 0 ? 15 : -15, patrol, k);
   }
@@ -424,7 +430,7 @@ export class Game {
       const x = this.copX(i), entering = e < 1.4;
       c.group.position.set(x, 0, ZC + 0.85);
       c.group.rotation.y = Math.PI;
-      const vx = entering ? 1 : Math.abs(Math.cos(T * (i ? 1.05 : 0.75)));
+      const vx = entering ? 1 : Math.abs(Math.cos(T * this.copP[i].w + this.copP[i].ph));
       c.pose(copPose(0.35 + 0.5 * vx, 0, T * 6 + i * 2, 1, 0, 0, 0));
       this.blob.add(x, ZC + 0.85, 2.2);
     }

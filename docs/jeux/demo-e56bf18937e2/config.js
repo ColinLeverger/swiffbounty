@@ -37,17 +37,18 @@ export const PALETTE = {
 // Gameplay. No dead time: the next shot is ready while up to 2 are in the air,
 // so a shot takes ~2.5-3 s; 24 shots and slow damage keep a run near 60-90 s.
 // Tuned with a simulated player (taps when the meters reach a noisy target):
-// average aim wins with ~4-6 left in ~50 s of perfect reflexes, bad aim loses.
+// the smoke test's average aim wins 58 runs in 60 with ~5 left (~56 s with perfect
+// reflexes, so longer for a human); bad aim loses with the wall near half.
 export const RULES = {
   grenades: 24,
   wallHp: 100,
   wordHits: 4, // hits needed to destroy one graffiti word
-  wordDamage: 2.6, // first word hit
+  wordDamage: 2.8, // first word hit
   comboStep: 1, // + per consecutive word hit
   comboMax: 2,
   critBonus: 1.5, // impact inside the glowing marker
   critRadius: 1.15,
-  wallDamage: 1.8, // plain wall hit: small but it adds up, and keeps the combo
+  wallDamage: 2, // plain wall hit: small but it adds up, and keeps the combo
   onBeatDamage: 0.5, // per on-beat lock
   streakDamage: 1, // per streak level above x1 (x2 after 2 on-beat locks in a row, x3 after 4)
   copsAt: [66, 33], // wall HP thresholds where a riot cop joins

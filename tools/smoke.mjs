@@ -53,7 +53,10 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const GAME = (process.env.GAME || 'jeux/demo-e56bf18937e2').replace(/^\/+|\/+$/g, '');
-const URL_ = `http://127.0.0.1:${server.address().port}/${GAME}/`;
+// a fixed day (same wall every run) and seeded aim noise: the outcome does not depend on the date or on luck
+const URL_ = `http://127.0.0.1:${server.address().port}/${GAME}/?d=20261204`;
+let seed = 7;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 fs.mkdirSync(OUT, { recursive: true });
 
 const fails = [];
@@ -100,7 +103,8 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
   await step(0.62); s = await shot('4-impact');
   check(s.hp < 100, `${name}: first word shot did no damage (hp ${s.hp})`);
   // average aim: aim at a live word with noise, until cops are on
-  const avg = (s) => { const live = s.words.filter((w) => w.hp > 0); const w = live[(Math.random() * live.length) | 0]; return [w.mx + (Math.random() - 0.5) * 9, w.g + (Math.random() - 0.5) * 0.2]; };
+  seed = 7;
+  const avg = (s) => { const live = s.words.filter((w) => w.hp > 0); const w = live[(rand() * live.length) | 0]; return [w.mx + (rand() - 0.5) * 9, w.g + (rand() - 0.5) * 0.2]; };
   for (let i = 0; i < 12 && s.cops < 1 && s.st !== 'win'; i++) { await step(0.8); s = await state(); if (s.st === 'aimX') await p.evaluate(([x, y]) => test.aim(x, y), avg(s)); }
   await step(2.2); s = await state();
   if (s.cops > 0) { s = await shot('5-cops'); }
@@ -115,7 +119,7 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
 
   // --- round 2: a player who never finds the words loses
   await p.evaluate(() => test.reset());
-  s = await play(() => [Math.random() < 0.5 ? 10 : -10, 0.25 + Math.random() * 0.1]);
+  s = await play(() => [rand() < 0.5 ? 10 : -10, 0.25 + rand() * 0.1]);
   console.log(`  bad-aim round: ${s.st} hp=${s.hp} ammo=${s.ammo}`);
   check(s.st === 'lose', `${name}: bad aim did not lose (state ${s.st}, hp ${s.hp})`);
   await step(2.5); await shot('9-lose');

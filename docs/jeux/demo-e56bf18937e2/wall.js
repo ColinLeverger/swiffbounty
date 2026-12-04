@@ -123,18 +123,20 @@ export class Wall {
     this.reset();
   }
 
-  reset() {
+  // rnd: the run's seeded PRNG (marker positions and sway phases)
+  reset(rnd = Math.random) {
+    this.rnd = rnd;
     for (const b of this.bricks) { b.n = 0; b.gone = -1; }
     this.dctx.clearRect(0, 0, this.dCanvas.width, this.dCanvas.height);
     this.dTex.needsUpdate = true;
     this.mctx.fillStyle = '#000'; this.mctx.fillRect(0, 0, this.mCanvas.width, this.mCanvas.height); this.mTex.needsUpdate = true;
     this.cap.visible = true;
-    this.words = WORDS.map((w, i) => ({ ...w, i, hp: 1, hits: 0, mx: 0, ph: i * 2.1 }));
+    this.words = WORDS.map((w, i) => ({ ...w, i, hp: 1, hits: 0, mx: 0, ph: rnd() * 6.283 }));
     this.words.forEach((w) => this.newMarker(w));
     this.layout(0, false, 0);
   }
 
-  newMarker(w) { w.mx = (Math.random() - 0.5) * Math.max(0, w.w - 2.4); }
+  newMarker(w) { w.mx = (this.rnd() - 0.5) * Math.max(0, w.w - 2.4); }
   markerX(w, T, sway) { return w.mx + (sway ? Math.sin(T * 1.1 + w.ph) * Math.min(1.4, w.w / 2 - 1.2 - Math.abs(w.mx) + 1.4) : 0); }
 
   // world point -> wall-space word hit test
