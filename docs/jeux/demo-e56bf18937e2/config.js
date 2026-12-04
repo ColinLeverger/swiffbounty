@@ -14,8 +14,8 @@ export const SHARE_URL = new URL('./', location.href).href;
 export const ASSETS = {
   // PLACEHOLDER: an already-published site track. The release track is never committed before release day.
   music: '../../assets/audio/run-the-track.mp3',
-  avatar: 'assets/avatar.bin.gz?v=cedd08947f',
-  logo: 'assets/logo.png?v=cedd08947f',
+  avatar: 'assets/avatar.bin.gz?v=58c5ee9bdc',
+  logo: 'assets/logo.png?v=58c5ee9bdc',
 };
 
 // Beat grid of the music, measured once offline with tools/beat-detect.py

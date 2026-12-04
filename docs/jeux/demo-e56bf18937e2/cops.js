@@ -1,7 +1,7 @@
 // Low-poly riot cops: one skinned mesh each (parts rigidly bound to bones),
 // plus a riot shield with a POLICE texture. Same toon material as the rest.
 import * as THREE from 'three';
-import { toon, M4, rig } from './toon.js?v=cedd08947f';
+import { toon, M4, rig } from './toon.js?v=58c5ee9bdc';
 
 // bone ids
 const B = { hips: 0, spine: 1, chest: 2, head: 3, uaL: 4, faL: 5, uaR: 6, faR: 7, thL: 8, shL: 9, thR: 10, shR: 11 };

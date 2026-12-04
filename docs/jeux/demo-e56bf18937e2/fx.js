@@ -1,7 +1,7 @@
 // Particles and debris: one instanced draw per system, fixed-size pools,
 // no allocation per frame.
 import * as THREE from 'three';
-import { toon } from './toon.js?v=cedd08947f';
+import { toon } from './toon.js?v=58c5ee9bdc';
 
 // 4x2 atlas: 0 soft glow, 1 smoke/fire puff, 2 ring, 3 spark (top row), 4 heart, 5 sparkle star
 function atlas() {

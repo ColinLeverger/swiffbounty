@@ -1,14 +1,14 @@
 // Wiring: game loop, input (tap where you throw, tap to swat), screens, mode,
 // level and difficulty choice, end-screen actions, test hooks.
-import { Game } from './game.js?v=cedd08947f';
-import { Audio } from './audio.js?v=cedd08947f';
-import { Hud, shareImage, share, fr } from './hud.js?v=cedd08947f';
-import { TITLE, SHARE_URL, STORAGE_KEY, DIFFS } from './config.js?v=cedd08947f';
-import { THEME_IDS } from './theme.js?v=cedd08947f';
-import { readChallenge, challengeUrl, cleanName, cleanLevel, cleanDiff, NAME_MAX } from './challenge.js?v=cedd08947f';
-import { pref } from './prefs.js?v=cedd08947f';
-import { toScreen } from './pick.js?v=cedd08947f';
-import { today } from './seed.js?v=cedd08947f';
+import { Game } from './game.js?v=58c5ee9bdc';
+import { Audio } from './audio.js?v=58c5ee9bdc';
+import { Hud, shareImage, share, fr } from './hud.js?v=58c5ee9bdc';
+import { TITLE, SHARE_URL, STORAGE_KEY, DIFFS } from './config.js?v=58c5ee9bdc';
+import { THEME_IDS } from './theme.js?v=58c5ee9bdc';
+import { readChallenge, challengeUrl, cleanName, cleanLevel, cleanDiff, NAME_MAX } from './challenge.js?v=58c5ee9bdc';
+import { pref } from './prefs.js?v=58c5ee9bdc';
+import { toScreen } from './pick.js?v=58c5ee9bdc';
+import { today } from './seed.js?v=58c5ee9bdc';
 
 const $ = (id) => document.getElementById(id);
 const pts = (n) => n.toLocaleString('fr-FR');

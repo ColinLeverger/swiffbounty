@@ -4,20 +4,20 @@
 // direction, and per-frame orchestration of the scene. Mode-specific words and
 // looks come from theme.js, the numbers from config.js (rulesFor(difficulty)).
 import * as THREE from 'three';
-import { rulesFor, STORAGE_KEY, BPM } from './config.js?v=cedd08947f';
-import { Avatar, pose, placement, cl, sm, lp } from './avatar.js?v=cedd08947f';
-import { World, blobs } from './world.js?v=cedd08947f';
-import { Wall } from './wall.js?v=cedd08947f';
-import { Cop, NONE } from './cops.js?v=cedd08947f';
-import { Heli, ZH } from './heli.js?v=cedd08947f';
-import { Boss } from './boss.js?v=cedd08947f';
-import { ZLANE, COW_HW, COW_H } from './country.js?v=cedd08947f';
-import { THEMES } from './theme.js?v=cedd08947f';
-import { rng, today } from './seed.js?v=cedd08947f';
-import { pick, toScreen } from './pick.js?v=cedd08947f';
-import { createFx } from './fx.js?v=cedd08947f';
-import { createPost } from './post.js?v=cedd08947f';
-import { toon, mergeParts, M4 } from './toon.js?v=cedd08947f';
+import { rulesFor, STORAGE_KEY, BPM } from './config.js?v=58c5ee9bdc';
+import { Avatar, pose, placement, cl, sm, lp } from './avatar.js?v=58c5ee9bdc';
+import { World, blobs } from './world.js?v=58c5ee9bdc';
+import { Wall } from './wall.js?v=58c5ee9bdc';
+import { Cop, NONE } from './cops.js?v=58c5ee9bdc';
+import { Heli, ZH } from './heli.js?v=58c5ee9bdc';
+import { Boss } from './boss.js?v=58c5ee9bdc';
+import { ZLANE, COW_HW, COW_H } from './country.js?v=58c5ee9bdc';
+import { THEMES } from './theme.js?v=58c5ee9bdc';
+import { rng, today } from './seed.js?v=58c5ee9bdc';
+import { pick, toScreen } from './pick.js?v=58c5ee9bdc';
+import { createFx } from './fx.js?v=58c5ee9bdc';
+import { createPost } from './post.js?v=58c5ee9bdc';
+import { toon, mergeParts, M4 } from './toon.js?v=58c5ee9bdc';
 
 export const Z0 = -15, ZW = -0.4, ZC = -9, TF = 1.0, GRAV = 4.2;
 const SHIELD_TOP = 4.45, WALL_TOP = 14.6, LOW = 0.4;
@@ -94,6 +94,7 @@ export class Game {
     this.target = new THREE.Vector3(0, 0, Z0); // where the boss aims his items
     this._tap = { x: 0, y: 0, gx: 0, gz: null }; this._ret = { x: 0, y: 0, gx: 0, gz: null };
     this.hoverS = null; // last pointer position (CSS px): the reticle follows it
+    this.pin = null; // world point of the last tap: the reticle stays on it until the pointer moves
     this.T = 0; this.st = 'start'; this.ts = 0; this.timeScale = 1; this.slowLeft = 0;
     this.lastBeat = 0; this.shake = 0; this.flashK = 0; this.white = 0;
     this.blasts = [];
@@ -136,7 +137,7 @@ export class Game {
     for (const b of this.balls) b.on = false;
     this.chain = 0; this.launchT = -9; this.lastHitT = 0; this.stopT = 0; this.audio.setOpen(0); this.hud.streak(0, 1);
     this.blasts.length = 0; this.shake = 0; this.winT = this.loseT = this.breakT = 0; this.wallDone = false; this.shown = false; this.phi = -0.12;
-    this.copsOn = 0; this.retT = -9; this.copEnter = [0, 0]; this.warm = [-9, -9];
+    this.copsOn = 0; this.retT = -9; this.pin = null; this.copEnter = [0, 0]; this.warm = [-9, -9];
     this.white = 0; this.timeScale = 1; this.slowLeft = 0; this.nextSnd = 3; this.chopT = 0; this.hurtT = -9; this.countdown = -1;
     this.wall.reset(rnd); this.fx.clear(); this.heli.hide(); this.boss.hide(); this.audio.stopCharge();
     this.hud.msgUntil = 1e-9; this.hud.tick(1); this.hud.clearPops();
@@ -177,12 +178,20 @@ export class Game {
     return out;
   }
   canThrow() { return this.st === 'aim' && this.inFlight() < MAX_FLIGHT && this.ammo > 0; }
-  hover(cx, cy) { this.hoverS = [cx, cy]; }
+  // a real pointer move unpins the reticle (a finger's jitter during a tap does not)
+  hover(cx, cy) {
+    const h = this.hoverS;
+    if (this.pin && h && Math.hypot(cx - h[0], cy - h[1]) < 12) return;
+    this.hoverS = [cx, cy]; this.pin = null;
+  }
   // a tap on the play area (not on a flying item): throw toward it
   tapAt(cx, cy) {
     this.hoverS = [cx, cy]; this.retT = this.T;
-    if (!this.canThrow()) { if (this.st === 'aim') this.audio.tick2(); return false; }
+    // pin the reticle to the tapped spot on the plane: the camera push that follows the
+    // shot must not slide the cross off the word the player aimed at
     const p = this.planeAt(cx, cy, this._tap);
+    this.pin = p ? { x: p.x, y: p.y, act: this.act } : null;
+    if (!this.canThrow()) { if (this.st === 'aim') this.audio.tick2(); return false; }
     return !!p && this.throwAt(p.x, p.y, undefined, p.gz, p.gx);
   }
   // Throw toward (x, y) on the act's plane. off: seconds off the beat (undefined = now, from the
@@ -662,7 +671,7 @@ export class Game {
     // act's plane, the arc the shot will take, and a ring showing how far a throw right now
     // would drift. On the beat the ring closes onto the cross; it opens between beats.
     let nd = 0;
-    const P = st === 'aim' && this.hoverS ? this.planeAt(this.hoverS[0], this.hoverS[1], this._ret) : null;
+    const P = st !== 'aim' || !this.hoverS ? null : this.pin && this.pin.act === this.act ? this.pin : this.planeAt(this.hoverS[0], this.hoverS[1], this._ret);
     if (P && P.y >= LOW && P.y < WALL_TOP + 2) {
       const R = this.R, z = (this.act === 2 ? ZH : ZW) - 0.3, e = Math.abs(this.audio.offBeat());
       const k = e <= R.beatWindow ? 0 : cl((e - R.beatWindow) / (HALF_BEAT - R.beatWindow)), on = k === 0;
