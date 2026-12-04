@@ -1,5 +1,6 @@
 // Music bed + beat clock + procedural sound effects (WebAudio).
 import { BPM, BEAT_OFFSET } from './config.js';
+import { musicFilter } from './musicfilter.js';
 
 const PERIOD = 60 / BPM;
 
@@ -12,13 +13,20 @@ export class Audio {
   unlock() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) { this.ctx = new AC(); this.master = this.ctx.createGain(); this.master.gain.value = 0.9; this.master.connect(this.ctx.destination); }
+      if (AC) {
+        this.ctx = new AC(); this.master = this.ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.9; this.master.connect(this.ctx.destination);
+        // the music goes through the graph so it can open up with the streak; volume lives in the graph now
+        try { this.music = musicFilter(this.ctx, this.el, { volume: 0.75 }); this.el.volume = 1; this.music.mute(this.muted); } catch (e) { console.warn('music filter off:', e.message); }
+      }
     }
-    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume();
   }
-  play() { this.el.muted = this.muted; return this.el.play().catch(() => {}); }
+  play() { this.el.muted = this.muted; if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return this.el.play().catch(() => {}); }
   pause() { this.el.pause(); }
-  setMuted(m) { this.muted = m; this.el.muted = m; if (this.master) this.master.gain.value = m ? 0 : 0.9; }
+  setMuted(m) { this.muted = m; this.el.muted = m; if (this.master) this.master.gain.value = m ? 0 : 0.9; this.music?.mute(m); }
+  // 0 = muffled music, 1 = full band (streak)
+  setOpen(k) { this.music?.set(k); }
+  filterHz() { return this.music ? this.music.filter.frequency.value : 0; }
 
   // Song time drives the beat. When the track is not actually playing
   // (blocked autoplay, headless tests) a virtual clock runs at the same tempo.

@@ -83,7 +83,7 @@ export function pose(st, a, T, phi, off) {
     return p;
   }
   const p = golf(phi); p.x = off[0]; p.z = off[1];
-  p.mouth = st === 'swing' || (st === 'flight' && a < 0.5) ? 0.8 : 0;
+  p.mouth = st === 'swing' ? 0.8 : 0;
   return p;
 }
 

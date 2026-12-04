@@ -34,23 +34,27 @@ export const PALETTE = {
   green: 0x6a8435,
 };
 
-// Gameplay (ported from V1, tuned for words-as-targets).
+// Gameplay. No dead time: the next shot is ready while up to 2 are in the air,
+// so a shot takes ~2.5-3 s; 24 shots and slow damage keep a run near 60-90 s.
+// Tuned with a simulated player (taps when the meters reach a noisy target):
+// average aim wins with ~4-6 left in ~50 s of perfect reflexes, bad aim loses.
 export const RULES = {
-  grenades: 12,
+  grenades: 24,
   wallHp: 100,
-  wordHits: 2, // hits needed to destroy one graffiti word
-  wordDamage: 9, // first word hit
-  comboStep: 2, // + per consecutive word hit
-  comboMax: 6,
-  critBonus: 5, // impact inside the glowing marker
+  wordHits: 4, // hits needed to destroy one graffiti word
+  wordDamage: 2.6, // first word hit
+  comboStep: 1, // + per consecutive word hit
+  comboMax: 2,
+  critBonus: 1.5, // impact inside the glowing marker
   critRadius: 1.15,
-  wallDamage: 6, // plain wall hit: small but it adds up, and keeps the combo
-  onBeatDamage: 2, // per on-beat tap
+  wallDamage: 1.8, // plain wall hit: small but it adds up, and keeps the combo
+  onBeatDamage: 0.5, // per on-beat lock
+  streakDamage: 1, // per streak level above x1 (x2 after 2 on-beat locks in a row, x3 after 4)
   copsAt: [66, 33], // wall HP thresholds where a riot cop joins
   swayAt: 50, // markers start to move
   fastAt: 40, // meters go faster
   // meter half-cycle, in beats: first two shots slow, then normal, then fast
-  sweepBeats: { learn: 4, normal: 3, fast: 2 },
+  sweepBeats: { learn: 4, normal: 4, fast: 3 },
 };
 
 export const STORAGE_KEY = 'pwsm-record';

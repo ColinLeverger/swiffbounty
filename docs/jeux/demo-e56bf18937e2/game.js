@@ -12,6 +12,9 @@ import { toon, mergeParts, M4 } from './toon.js';
 
 export const Z0 = -15, ZW = -0.4, ZC = -9, TF = 1.0, GRAV = 4.2;
 const SHIELD_TOP = 4.45, SHORT = 0.18, OVER = 0.94, AMP = 7.4;
+const MAX_FLIGHT = 2; // grenades in the air at once: more is unreadable
+// feature-detected: navigator.vibrate does not exist on iOS
+const buzz = (p) => { try { navigator.vibrate?.(p); } catch (_) { /* not allowed */ } };
 const POSE = { ...NONE }; // reused every frame, no allocation
 const copPose = (walk, run, ph, hold, fear, reach, back) => { POSE.walk = walk; POSE.run = run; POSE.ph = ph; POSE.hold = hold; POSE.fear = fear; POSE.reach = reach; POSE.back = back; return POSE; };
 const tri = (x) => { x = ((x % 2) + 2) % 2; return x < 1 ? x : 2 - x; };
@@ -43,16 +46,18 @@ export class Game {
     this.fx = createFx(scene);
     this.blob = blobs(scene);
     const gg = grenadeGeometry(), gm = toon({ vertexColors: true }, { rim: 0.6 });
-    this.ballMesh = new THREE.Mesh(gg, gm); scene.add(this.ballMesh);
-    this.pile = new THREE.InstancedMesh(gg, gm, 14); scene.add(this.pile);
-    this.trail = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.6, 0.4), transparent: true, opacity: 0.8 }), 10);
+    // grenades on the tee and in the air: one instanced draw
+    this.gren = new THREE.InstancedMesh(gg, gm, MAX_FLIGHT + 2); this.gren.frustumCulled = false; scene.add(this.gren);
+    this.balls = Array.from({ length: MAX_FLIGHT }, () => ({ on: false, t: 0, x: 0, y: 0, short: false, over: false, land: 0, checked: false, taps: 0, mult: 1 }));
+    this.pile = new THREE.InstancedMesh(gg, gm, RULES.grenades); scene.add(this.pile);
+    this.trail = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.6, 0.4), transparent: true, opacity: 0.8 }), 10 * MAX_FLIGHT);
     this.trail.frustumCulled = false; scene.add(this.trail);
     this.dots = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 2, 2.2) }), 12);
     this.dots.frustumCulled = false; scene.add(this.dots);
     const pl = placement(Z0); this.off = pl.off; this.ballY = pl.ballY;
     this.post = createPost(r, scene, this.camera);
     this.camPos = new THREE.Vector3(-6, 3, Z0 - 6); this.camAt = new THREE.Vector3(0, 3, Z0 + 3);
-    this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3(); this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._s = new THREE.Vector3();
+    this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3(); this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._s = new THREE.Vector3(); this._e = new THREE.Euler();
     this.flashPos = new THREE.Vector3(0, 3, -1);
     this.T = 0; this.st = 'start'; this.ts = 0; this.timeScale = 1; this.slowLeft = 0;
     this.lastBeat = 0; this.shake = 0; this.flashK = 0; this.white = 0;
@@ -65,7 +70,9 @@ export class Game {
   // ---- round ----
   newRound(go = true) {
     this.ammo = RULES.grenades; this.hp = RULES.wallHp; this.score = 0; this.combo = 0; this.shots = 0;
-    this.ball = null; this.blasts.length = 0; this.shake = 0; this.winT = this.loseT = 0; this.shown = false; this.phi = -0.12;
+    for (const b of this.balls) b.on = false;
+    this.chain = 0; this.launchT = -9; this.lastHitT = 0; this.stopT = 0; this.audio.setOpen(0); this.hud.streak(0, 1);
+    this.blasts.length = 0; this.shake = 0; this.winT = this.loseT = 0; this.shown = false; this.phi = -0.12;
     this.tx = 0; this.ty = 0.5; this.taps = 0; this.copsOn = 0; this.copEnter = [0, 0]; this.white = 0; this.timeScale = 1; this.slowLeft = 0;
     this.wall.reset(); this.fx.clear();
     this.hud.msgUntil = 1e-9; this.hud.tick(1);
@@ -74,31 +81,42 @@ export class Game {
   }
   set(s) { this.st = s; this.ts = this.T; }
   computeTicks() { for (const w of this.wall.words) w.g = cl(gForY(w.y)); }
+  inFlight() { let n = 0; for (const b of this.balls) if (b.on) n++; return n; }
+  // streak multiplier from consecutive on-beat locks: x2 after 2, x3 after 4
+  level() { return this.chain >= 4 ? 3 : this.chain >= 2 ? 2 : 1; }
   halfBeats() { return this.shots < 2 ? RULES.sweepBeats.learn : this.hp <= RULES.fastAt ? RULES.sweepBeats.fast : RULES.sweepBeats.normal; }
 
-  tapOnBeat() {
-    const ob = Math.abs(this.audio.offBeat()) <= BEAT_WINDOW;
-    if (ob) { this.taps++; this.hud.onBeat(this.taps); this.audio.onBeat(); this.beatFlash = 1; }
-    else this.audio.tick2();
+  lock(ob) {
+    const lv = this.level();
+    if (ob) { this.taps++; this.chain++; this.audio.onBeat(); this.beatFlash = 1; }
+    else { this.chain = 0; this.audio.tick2(); }
+    const nl = this.level();
+    if (ob) this.hud.onBeat(nl > lv ? nl : 0);
+    this.hud.streak(this.chain, nl);
+    this.audio.setOpen(Math.min(1, this.chain / 4));
     return ob;
   }
+  tapOnBeat() { return this.lock(Math.abs(this.audio.offBeat()) <= BEAT_WINDOW); }
   tap() {
     if (this.st === 'aimX') { this.taps = 0; this.tapOnBeat(); this.y0Beat = Math.floor(this.audio.beat); this.set('aimY'); this.ty = 0; }
     else if (this.st === 'aimY') { this.tapOnBeat(); this.back = 1.2 + this.ty * 1.35; this.set('swing'); }
   }
-  aim(x, y) { // test hook: lock both meters
+  aim(x, y, ob = false) { // test hook: lock both meters, optionally both on the beat
     if (this.st !== 'aimX' && this.st !== 'aimY') return;
-    this.tx = x; this.ty = y; this.taps = 0; this.back = 1.2 + y * 1.35; this.set('swing');
+    this.taps = 0; this.lock(ob); this.lock(ob);
+    this.tx = x; this.ty = y; this.back = 1.2 + y * 1.35; this.set('swing');
   }
 
   launch() {
     this.ammo--; this.shots++;
-    const y = hitY(this.ty);
-    this.ball = { t: 0, x: this.tx, y, short: this.ty < SHORT, over: this.ty > OVER, land: 0.3 + 0.55 * cl(this.ty / SHORT), checked: false };
+    const b = this.balls.find((x) => !x.on);
+    b.on = true; b.t = 0; b.x = this.tx; b.y = hitY(this.ty); b.short = this.ty < SHORT; b.over = this.ty > OVER;
+    b.land = 0.3 + 0.55 * cl(this.ty / SHORT); b.checked = false; b.taps = this.taps; b.mult = this.level();
     this.audio.hammer(); this.audio.swoosh(); this.shake = Math.max(this.shake, 0.12);
+    this.stopT = Math.max(this.stopT, 0.06); buzz(12); this.launchT = this.T;
     this.fx.sparks.emit(0, this.ballY, Z0, 0, 3, 4, 0.3, 0.08, 0.04, [6, 5, 3, 1], [2, 1, 0.3, 0]);
     for (let i = 0; i < 8; i++) this.fx.sparks.emit(0, this.ballY, Z0, (Math.random() - 0.5) * 6, Math.random() * 5, 3 + Math.random() * 5, 0.25, 0.07, 0.03, [6, 5, 3, 1], [2, 1, 0.3, 0]);
-    this.set('flight');
+    this.set(this.ammo > 0 ? 'aimX' : 'wait');
   }
   ballPos(b, t, out) {
     const u = t / TF, y0 = 0.2;
@@ -121,17 +139,19 @@ export class Game {
     this.flashK = big ? 2.2 : 1.1; this.flashPos.set(x, Math.max(1, y), z - 1.2);
   }
 
-  result(kind, p, w, crit) {
+  result(kind, p, b, w, crit) {
     const R = RULES;
     let msg = '', sub = '', dmg = 0, pts = 0, style = '';
-    const mult = this.taps >= 2 ? 2 : this.taps === 1 ? 1.5 : 1;
+    const mult = b.mult, taps = b.taps;
+    this.lastHitT = this.T;
     if (kind === 'word') {
       this.combo++;
-      dmg = R.wordDamage + Math.min(R.comboMax, (this.combo - 1) * R.comboStep) + (crit ? R.critBonus : 0) + this.taps * R.onBeatDamage;
+      dmg = R.wordDamage + Math.min(R.comboMax, (this.combo - 1) * R.comboStep) + (crit ? R.critBonus : 0) + taps * R.onBeatDamage + (mult - 1) * R.streakDamage;
+      this.stopT = Math.max(this.stopT, 0.09); buzz(30);
       pts = 500 * this.combo + (crit ? 250 : 0);
       w.hits++;
       if (w.hits >= R.wordHits) {
-        w.hp = 0; this.wall.smashWord(w, this.T, this.fx); this.audio.boom(true);
+        w.hp = 0; this.wall.smashWord(w, this.T, this.fx); this.audio.boom(true); buzz([40, 30, 70]);
         msg = `${w.text.replace('!!!', '')} : DÉTRUIT !`; style = 'big'; pts += 1000;
       } else {
         this.wall.crater(p.x, p.y, crit ? 1.5 : 1.2, 2, this.T, this.fx); this.wall.newMarker(w);
@@ -150,11 +170,13 @@ export class Game {
       else { msg = 'BLOQUÉ PAR LES FLICS !'; sub = 'Vise plus haut, ou attends qu’ils passent'; style = 'blue'; }
     }
     pts = Math.round(pts * mult);
-    if (mult > 1 && pts) sub = (sub ? sub + ' · ' : '') + `ON BEAT ×${mult}`;
+    if (mult > 1 && pts) sub = (sub ? sub + ' · ' : '') + `SÉRIE ×${mult}`;
     this.hp -= dmg; this.score += pts;
     const allDown = this.wall.words.every((x) => x.hp <= 0);
     if (this.hp <= 0 || allDown) {
       this.hp = 0; this.score += this.ammo * 400;
+      for (const x of this.balls) x.on = false;
+      this.audio.setOpen(1);
       this.hud.say('LE MUR EXPLOSE !', '', this.T, 3, 'big');
       this.winT = this.T; this.set('win');
       this.timeScale = 0.22; this.slowLeft = 1.3;
@@ -181,7 +203,9 @@ export class Game {
   // ---- per frame ----
   update(dtReal) {
     if (this.slowLeft > 0) this.slowLeft -= dtReal; else if (this.timeScale < 1) this.timeScale = Math.min(1, this.timeScale + dtReal * 1.5);
-    const dt = dtReal * this.timeScale;
+    // hit-stop: a few frames of near-freeze on impact (the beat clock keeps going)
+    const dt = dtReal * (this.stopT > 0 ? 0.06 : this.timeScale);
+    this.stopT -= dtReal;
     this.T += dt;
     this.audio.tick(dtReal);
     const beat = this.audio.beat, T = this.T, e = T - this.ts;
@@ -196,51 +220,22 @@ export class Game {
     this.fx.update(dt);
     if (Math.random() < 0.6) this.fx.fire.emit(8.4 + (Math.random() - 0.5) * 0.6, 1.4, -7 + (Math.random() - 0.5) * 0.6, 0, 1.5 + Math.random(), 0, 0.5 + Math.random() * 0.4, 0.5, 0.9, FIRE_A, FIRE_B, 1);
     const st = this.st;
-    if (st === 'aimX') {
-      this.tx = AMP * Math.cos(Math.PI * beat / this.halfBeats() + 1.1);
-      this.phi = -0.32 + Math.sin(T * 2.4) * 0.07;
-    } else if (st === 'aimY') {
-      this.ty = tri((beat - this.y0Beat) / this.halfBeats());
-      this.phi = lp(this.phi, -0.3 - this.ty * 1.9, 1 - Math.exp(-14 * dt));
-    } else if (st === 'swing') {
-      if (e < 0.28) this.phi = -0.3 - (this.back - 0.3) * sm(0, 0.2, e);
+    // hammer: aim pose, blended from the follow-through of the last swing
+    if (st === 'aimX' || st === 'aimY' || st === 'wait') {
+      const aimPhi = st === 'aimY' ? -0.3 - this.ty * 1.9 : st === 'aimX' ? -0.32 + Math.sin(T * 2.4) * 0.07 : -0.32;
+      const f = T - this.launchT;
+      this.phi = f < 0.8 ? lp(2.35 * Math.sin(cl(f / 0.42) * Math.PI / 2), aimPhi, sm(0.3, 0.8, f)) : lp(this.phi, aimPhi, 1 - Math.exp(-14 * dt));
+    }
+    if (st === 'aimX') this.tx = AMP * Math.cos(Math.PI * beat / this.halfBeats() + 1.1);
+    else if (st === 'aimY') this.ty = tri((beat - this.y0Beat) / this.halfBeats());
+    else if (st === 'swing') {
+      // at the top of the backswing, wait for a free slot in the air
+      if (e >= 0.28 && this.inFlight() >= MAX_FLIGHT) { this.ts = T - 0.28; this.phi = -this.back; }
+      else if (e < 0.28) this.phi = -0.3 - (this.back - 0.3) * sm(0, 0.2, e);
       else { const k = cl((e - 0.28) / 0.16); this.phi = lp(-this.back, 0, k * k); if (k >= 1) this.launch(); }
-    } else if (st === 'flight') {
-      this.phi = 2.35 * Math.sin(cl(e / 0.42) * Math.PI / 2);
-      const b = this.ball;
-      if (b) {
-        b.t += dt;
-        const end = b.short ? TF * b.land : b.over ? TF * 1.5 : TF, pt = this.ballPos(b, Math.min(b.t, end), this._v);
-        if (!b.checked && !b.short && pt.z >= ZC) {
-          b.checked = true;
-          const q = this.ballPos(b, TF * (ZC - Z0) / (ZW - Z0), this._v2);
-          for (let i = 0; i < 2; i++) if (this.copReady(i) && Math.abs(q.x - this.copX(i)) < 1.3 && q.y < SHIELD_TOP) {
-            this.ball = null; this.blast(q.x, q.y, ZC - 0.5, false); this.audio.block(); this.result('block', q);
-            if (this.st === 'flight') this.set('after');
-            return;
-          }
-        }
-        if (b.t >= end) {
-          this.ball = null;
-          if (b.short) { this.blast(pt.x, 0.4, pt.z, false); this.result('short', pt); }
-          else if (b.over) { this.audio.thud(); this.result('over', pt); }
-          else if (Math.abs(pt.x) > 12.2) { this.fx.puff(pt.x, pt.y, pt.z); this.audio.thud(); this.result('wide', pt); }
-          else {
-            this.blast(pt.x, pt.y, ZW, false);
-            const w = this.wall.wordAt(pt.x, pt.y);
-            if (w) { const crit = Math.hypot(pt.x - this.wall.markerX(w, T, this.hp <= RULES.swayAt), pt.y - w.y) < RULES.critRadius; this.result('word', pt, w, crit); }
-            else this.result('wall', pt);
-          }
-          if (this.st === 'flight') this.set('after');
-        }
-      }
-    } else if (st === 'after') {
-      let wait = 1.2;
-      for (let i = 0; i < this.copsOn; i++) wait = Math.max(wait, this.copEnter[i] + 1.3 - this.ts);
-      if (e > wait) {
-        if (this.ammo <= 0) { this.loseT = T; this.set('lose'); this.hud.say('PLUS DE GRENADES…', '', T, 2.5, 'bad'); this.audio.siren(3); }
-        else this.set('aimX');
-      } else this.phi = 2.35 * (1 - sm(0.6, 1.1, e)) - 0.32 * sm(0.6, 1.1, e);
+    } else if (st === 'wait') {
+      // out of ammo: the last shots land, then the cops win
+      if (this.inFlight() === 0 && T - Math.max(this.ts, this.lastHitT) > 1.2) { this.loseT = T; this.set('lose'); this.hud.say('PLUS DE GRENADES…', '', T, 2.5, 'bad'); this.audio.siren(3); this.audio.setOpen(1); }
     } else if ((st === 'win' || st === 'lose') && !this.shown && e > (st === 'win' ? 5 : 4.6)) {
       this.shown = true;
       let best = 0;
@@ -248,16 +243,42 @@ export class Game {
       this.best = Math.max(best, this.score); this.newBest = this.score > best;
       this.onEnd?.(st === 'win');
     }
+    for (const b of this.balls) if (b.on) this.fly(b, dt);
     // HUD
     this.hud.stats(this.ammo, this.hp, this.score, this.wall.words);
     this.hud.setMeter(st === 'aimY', this.ty, this.wall.words);
     this.hud.setTip(this.tipText());
   }
 
+  // one shot in the air: cops' shields, then the wall (or the ground)
+  fly(b, dt) {
+    b.t += dt;
+    const end = b.short ? TF * b.land : b.over ? TF * 1.5 : TF, pt = this.ballPos(b, Math.min(b.t, end), this._v);
+    if (!b.checked && !b.short && pt.z >= ZC) {
+      b.checked = true;
+      const q = this.ballPos(b, TF * (ZC - Z0) / (ZW - Z0), this._v2);
+      for (let i = 0; i < 2; i++) if (this.copReady(i) && Math.abs(q.x - this.copX(i)) < 1.3 && q.y < SHIELD_TOP) {
+        b.on = false; this.blast(q.x, q.y, ZC - 0.5, false); this.audio.block(); this.result('block', q, b);
+        return;
+      }
+    }
+    if (b.t < end) return;
+    b.on = false;
+    if (b.short) { this.blast(pt.x, 0.4, pt.z, false); this.result('short', pt, b); }
+    else if (b.over) { this.audio.thud(); this.result('over', pt, b); }
+    else if (Math.abs(pt.x) > 12.2) { this.fx.puff(pt.x, pt.y, pt.z); this.audio.thud(); this.result('wide', pt, b); }
+    else {
+      this.blast(pt.x, pt.y, ZW, false);
+      const w = this.wall.wordAt(pt.x, pt.y);
+      if (w) { const crit = Math.hypot(pt.x - this.wall.markerX(w, this.T, this.hp <= RULES.swayAt), pt.y - w.y) < RULES.critRadius; this.result('word', pt, b, w, crit); }
+      else this.result('wall', pt, b);
+    }
+  }
+
   tipText() {
     const st = this.st, n = this.shots;
     if (st === 'aimX') return n === 0 ? 'Touche quand le laser passe sur un MOT' : n === 1 ? 'Vise le rond jaune : coup CRITIQUE' : 'Touche : DIRECTION';
-    if (st === 'aimY') return n === 0 ? 'Touche quand le viseur est sur un mot : BOUM' : n === 1 ? 'Touche pile sur le temps : ON BEAT ×2' : 'Touche : HAUTEUR et frappe';
+    if (st === 'aimY') return n === 0 ? 'Touche quand le viseur est sur un mot : BOUM' : n === 1 ? 'Touche pile sur le temps : la SÉRIE monte' : 'Touche : HAUTEUR et frappe';
     return '';
   }
 
@@ -270,14 +291,16 @@ export class Game {
     let D, lookY;
     if (a < 1) { D = 7.3 / (tan * a); lookY = 6.4; D = Math.min(D, 52); out.set(-0.03 * D, lookY + 0.06 * D, -D); at.set(0.2, lookY, 0); }
     else { D = Math.max(31, 11.4 / tan); lookY = 3.7; out.set(-0.12 * D, lookY + 0.11 * D, -D); at.set(0.6, lookY, 0); }
-    if (st === 'flight' || (st === 'after' && T - this.ts < 0.9) || st === 'swing') {
-      const fl = st === 'flight' ? sm(0.05, 0.7, T - this.ts) : st === 'after' ? 1 - sm(0.3, 0.9, T - this.ts) : 0;
-      const fx = this.ball ? this.ball.x : this.tx, fy = this.ball ? Math.min(this.ball.y, 12) : hitY(this.ty);
-      if (a < 1) this._v2.set(fx * 0.3, Math.max(14, fy + 4), -24);
-      else this._v2.set(fx * 0.3 - 1.5, Math.max(9.5, fy + 2), -19);
-      out.lerp(this._v2, fl * 0.85);
-      this._v2.set(fx * 0.8, cl(fy, 3, 11), 0);
-      at.lerp(this._v2, fl * 0.7);
+    // a light push toward the newest shot in the air; the aim framing stays readable
+    let b = null;
+    for (const x of this.balls) if (x.on && (!b || x.t < b.t)) b = x;
+    if (b && st !== 'win' && st !== 'lose') {
+      const fl = 0.3 * sm(0.05, 0.6, b.t), fy = Math.min(b.y, 12);
+      if (a < 1) this._v2.set(b.x * 0.3, Math.max(14, fy + 4), -24);
+      else this._v2.set(b.x * 0.3 - 1.5, Math.max(9.5, fy + 2), -19);
+      out.lerp(this._v2, fl);
+      this._v2.set(b.x * 0.8, cl(fy, 3, 11), 0);
+      at.lerp(this._v2, fl * 0.8);
     }
     if (st === 'win') {
       const k = sm(0, 2.5, T - this.winT);
@@ -302,24 +325,26 @@ export class Game {
     // avatar
     const a = st === 'win' ? T - this.winT : st === 'lose' ? T - this.loseT : T - this.ts;
     const p = pose(st, a, T, this.phi, this.off);
+    if (T - this.launchT < 0.5) p.mouth = 0.8;
     const sk = this.avatar.update(p);
     this.blob.begin(); this.blob.add(p.x, p.z, 2.6);
     // grenades: on the tee, pile, flight + trail
     const aiming = st === 'aimX' || st === 'aimY' || st === 'swing' || st === 'start';
-    this.ballMesh.visible = aiming || !!this.ball;
-    if (aiming) { this.ballMesh.position.set(0, Math.max(0.24, this.ballY), Z0); this.ballMesh.rotation.set(0, 0, 0); }
-    let nt = 0;
-    if (this.ball) {
-      this.ballPos(this.ball, this.ball.t, this.ballMesh.position);
-      this.ballMesh.rotation.set(this.ball.t * 14, 0, this.ball.t * 9);
+    let ng = 0, nt = 0;
+    if (aiming) { this._m.makeTranslation(0, Math.max(0.24, this.ballY), Z0); this.gren.setMatrixAt(ng++, this._m); }
+    for (const b of this.balls) {
+      if (!b.on) continue;
+      this.ballPos(b, b.t, this._v);
+      this._m.makeRotationFromEuler(this._e.set(b.t * 14, 0, b.t * 9)).setPosition(this._v); this.gren.setMatrixAt(ng++, this._m);
       for (let i = 1; i <= 10; i++) {
-        const t = this.ball.t - i * 0.022; if (t <= 0) break;
-        this.ballPos(this.ball, t, this._v); const sc = 0.15 * (1 - i / 11);
+        const t = b.t - i * 0.022; if (t <= 0) break;
+        this.ballPos(b, t, this._v); const sc = 0.15 * (1 - i / 11);
         this._m.makeScale(sc, sc, sc).setPosition(this._v); this.trail.setMatrixAt(nt++, this._m);
       }
     }
+    this.gren.count = ng; this.gren.instanceMatrix.needsUpdate = true;
     this.trail.count = nt; this.trail.instanceMatrix.needsUpdate = true;
-    const np = Math.min(Math.max(0, this.ammo - 1), 14);
+    const np = Math.min(Math.max(0, this.ammo - 1), RULES.grenades);
     for (let i = 0; i < np; i++) { this._m.makeRotationY(i * 1.7).setPosition(this.off[0] + 1.3 + (i % 5) * 0.46, 0.24, Z0 - 1.7 - ((i / 5) | 0) * 0.46); this.pile.setMatrixAt(i, this._m); }
     this.pile.count = np; this.pile.instanceMatrix.needsUpdate = true;
     // wall + markers + aim

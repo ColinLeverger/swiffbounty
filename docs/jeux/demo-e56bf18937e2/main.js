@@ -11,6 +11,7 @@ export async function start(assets) {
   const hud = new Hud();
   const game = new Game($('c'), assets, audio, hud);
   for (const img of document.querySelectorAll('img.logo')) img.src = assets.logo.src;
+  $('ng').textContent = RULES.grenades;
 
   let manual = false, last = null, running = true, shot = null;
 
@@ -83,10 +84,11 @@ export async function start(assets) {
     reset() { manual = true; audio.forceVirtual = true; $('start').hidden = true; $('end').hidden = true; hud.playing(true); game.newRound(true); },
     step(s) { manual = true; const n = Math.max(1, Math.round(s / 0.016)); for (let i = 0; i < n; i++) game.update(0.016); game.draw(0.016, s); },
     tap: () => game.tap(),
-    aim: (x, y) => game.aim(x, y),
+    aim: (x, y, ob) => game.aim(x, y, ob),
     state: () => ({
       st: game.st, hp: game.hp, ammo: game.ammo, score: game.score, shots: game.shots, cops: game.copsOn, tx: game.tx, ty: game.ty,
       words: game.wall.words.map((w) => ({ text: w.text, y: w.y, w: w.w, hp: w.hp, hits: w.hits, mx: w.mx, g: w.g })),
+      inFlight: game.inFlight(), chain: game.chain, level: game.level(), filterHz: Math.round(audio.filterHz()),
       calls: game.renderer.info.render.calls, tris: game.renderer.info.render.triangles, shown: game.shown, title: TITLE,
     }),
   };

@@ -11,7 +11,7 @@ export class Hud {
     this.ammoEl = $('ammo'); this.hp = $('hpfill'); this.sc = $('sc'); this.msg = $('msg'); this.sub = $('sub'); this.tip = $('tip');
     this.meter = $('meter'); this.pk = $('pk'); this.beatEl = $('beat'); this.onbeat = $('onbeat'); this.chips = [...document.querySelectorAll('#words .chip')];
     this.ticks = [...document.querySelectorAll('#meter .tick')];
-    this.top = $('top');
+    this.top = $('top'); this.streakEl = $('streak'); this.pips = [...document.querySelectorAll('#streak i')]; this.mult = $('mult');
     this.ammoEl.innerHTML = Array.from({ length: RULES.grenades }, () => `<i>${GRENADE_SVG}</i>`).join('');
     this.icons = [...this.ammoEl.children];
     this.last = {}; this.msgUntil = 0;
@@ -41,8 +41,17 @@ export class Hud {
     this.beatEl.animate?.([{ transform: 'scale(1.35)', opacity: 1 }, { transform: 'scale(1)', opacity: 0.55 }], { duration: 260, easing: 'ease-out' });
     this.top.animate?.([{ transform: 'translateY(1.5px)' }, { transform: 'translateY(0)' }], { duration: 160 });
   }
-  onBeat(n) {
-    this.onbeat.textContent = n > 1 ? 'ON BEAT ×2' : 'ON BEAT !';
+  // streak: 4 pips fill with consecutive on-beat locks, the multiplier shows next to them
+  streak(chain, level) {
+    this.set('streak', chain, (c) => {
+      this.pips.forEach((el, i) => el.classList.toggle('on', i < c));
+      this.mult.textContent = '×' + level;
+      this.streakEl.className = 'h lv' + level;
+    });
+  }
+  // level > 0: the streak just went up to that multiplier
+  onBeat(level) {
+    this.onbeat.textContent = level ? `SÉRIE ×${level} !` : 'ON BEAT !';
     this.onbeat.animate?.([{ transform: 'translate(-50%,0) scale(.6) rotate(-6deg)', opacity: 0 }, { transform: 'translate(-50%,-10px) scale(1.15) rotate(-6deg)', opacity: 1, offset: 0.3 }, { transform: 'translate(-50%,-30px) scale(1) rotate(-6deg)', opacity: 0 }], { duration: 900, easing: 'ease-out' });
   }
   playing(on) { document.body.classList.toggle('playing', on); }
