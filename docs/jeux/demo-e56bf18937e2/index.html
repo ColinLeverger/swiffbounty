@@ -152,7 +152,7 @@ a { color: var(--yellow); }
 </button>
 
 <section class="screen" id="start">
-  <img class="logo" alt="Swiff Bounty" src="assets/logo.png">
+  <img class="logo" alt="Swiff Bounty" src="assets/logo.png?v=cedd08947f">
   <h1 class="display stroke">POLICE WON'T STOP ME</h1>
   <div class="stripes"></div>
   <p id="pitch">Une masse, des grenades. Fais tomber le mur, casse les caméras de l’hélico, puis fais sauter la fortune du patron.</p>
@@ -204,7 +204,7 @@ a { color: var(--yellow); }
 </section>
 
 <section class="screen" id="poster" hidden>
-  <img class="logo" alt="Swiff Bounty" src="assets/logo.png">
+  <img class="logo" alt="Swiff Bounty" src="assets/logo.png?v=cedd08947f">
   <h1 class="display stroke">POLICE WON'T STOP ME</h1>
   <div class="stripes"></div>
   <p>Le jeu demande un navigateur récent (WebGL 2). Le son, lui, arrive bientôt partout.</p>
@@ -218,6 +218,6 @@ a { color: var(--yellow); }
   window.__boot = setTimeout(function () { if (!window.__booted) { document.getElementById('poster').hidden = false; document.getElementById('start').hidden = true; } }, 15000);
   if (!('noModule' in HTMLScriptElement.prototype) || !(HTMLScriptElement.supports && HTMLScriptElement.supports('importmap'))) { document.getElementById('poster').hidden = false; document.getElementById('start').hidden = true; }
 </script>
-<script type="module">window.__booted = true; import('./boot.js');</script>
+<script type="module">window.__booted = true; import('./boot.js?v=cedd08947f');</script>
 </body>
 </html>

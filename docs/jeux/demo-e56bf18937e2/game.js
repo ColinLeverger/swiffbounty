@@ -4,20 +4,20 @@
 // direction, and per-frame orchestration of the scene. Mode-specific words and
 // looks come from theme.js, the numbers from config.js (rulesFor(difficulty)).
 import * as THREE from 'three';
-import { rulesFor, STORAGE_KEY, BPM } from './config.js';
-import { Avatar, pose, placement, cl, sm, lp } from './avatar.js';
-import { World, blobs } from './world.js';
-import { Wall } from './wall.js';
-import { Cop, NONE } from './cops.js';
-import { Heli, ZH } from './heli.js';
-import { Boss } from './boss.js';
-import { ZLANE, COW_HW, COW_H } from './country.js';
-import { THEMES } from './theme.js';
-import { rng, today } from './seed.js';
-import { pick, toScreen } from './pick.js';
-import { createFx } from './fx.js';
-import { createPost } from './post.js';
-import { toon, mergeParts, M4 } from './toon.js';
+import { rulesFor, STORAGE_KEY, BPM } from './config.js?v=cedd08947f';
+import { Avatar, pose, placement, cl, sm, lp } from './avatar.js?v=cedd08947f';
+import { World, blobs } from './world.js?v=cedd08947f';
+import { Wall } from './wall.js?v=cedd08947f';
+import { Cop, NONE } from './cops.js?v=cedd08947f';
+import { Heli, ZH } from './heli.js?v=cedd08947f';
+import { Boss } from './boss.js?v=cedd08947f';
+import { ZLANE, COW_HW, COW_H } from './country.js?v=cedd08947f';
+import { THEMES } from './theme.js?v=cedd08947f';
+import { rng, today } from './seed.js?v=cedd08947f';
+import { pick, toScreen } from './pick.js?v=cedd08947f';
+import { createFx } from './fx.js?v=cedd08947f';
+import { createPost } from './post.js?v=cedd08947f';
+import { toon, mergeParts, M4 } from './toon.js?v=cedd08947f';
 
 export const Z0 = -15, ZW = -0.4, ZC = -9, TF = 1.0, GRAV = 4.2;
 const SHIELD_TOP = 4.45, WALL_TOP = 14.6, LOW = 0.4;

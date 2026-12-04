@@ -39,6 +39,12 @@ then build game 2 on the same engine.
   `private/` (ignored). A demo plays a song already published on the site. Each game's
   `config.js` holds its music path and its beat grid (`BPM`, `BEAT_OFFSET`), measured
   with `tools/beat-detect.py`.
+- **Every local import and asset carries a version stamp** (`?v=<hash>`, written by
+  `make stamp`, checked by `make prepush` and `make smoke`). The site is served with a
+  10-minute cache. Without the stamp, a returning browser right after a deploy kept the
+  old `game.js`, fetched the new `config.js`, failed on an import that no longer exists
+  and showed the "navigateur récent" poster (Firefox, 2026-12-04). The hash covers the
+  game folder's own files, so it only moves when they change.
 - **Each game keeps its own record** (`STORAGE_KEY` in `config.js`), so the scores
   of different games never mix.
 

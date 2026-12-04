@@ -1,7 +1,7 @@
 // The wall: instanced bricks carrying the graffiti words (the targets),
 // a painted damage layer (fissures, soot), light behind the holes, markers.
 import * as THREE from 'three';
-import { toon } from './toon.js';
+import { toon } from './toon.js?v=cedd08947f';
 
 export const WALL = { cols: 25, rows: 24, bw: 1.04, bh: 0.62, x0: -12.5, depth: 0.7 };
 const GX0 = 6.6, GW = 13.2, GY0 = 3.9, GH = 8.4; // graffiti canvas area in wall space

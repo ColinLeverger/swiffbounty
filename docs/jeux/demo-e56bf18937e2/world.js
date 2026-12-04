@@ -1,9 +1,9 @@
 // The street: sky, buildings, wet road with light reflections, lamps,
 // police van, props, rain, lights. Static geometry is merged (few draws).
 import * as THREE from 'three';
-import { toon, mergeParts, M4, shared } from './toon.js';
-import { Country } from './country.js';
-import { sm, lp } from './avatar.js';
+import { toon, mergeParts, M4, shared } from './toon.js?v=cedd08947f';
+import { Country } from './country.js?v=cedd08947f';
+import { sm, lp } from './avatar.js?v=cedd08947f';
 
 let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
 

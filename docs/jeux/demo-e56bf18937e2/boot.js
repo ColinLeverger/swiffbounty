@@ -1,5 +1,5 @@
 // Boot: feature check, asset download with real progress, then the game.
-import { ASSETS, DEMO, PRESAVE_URL, SITE_URL } from './config.js';
+import { ASSETS, DEMO, PRESAVE_URL, SITE_URL } from './config.js?v=cedd08947f';
 
 const $ = (id) => document.getElementById(id);
 
@@ -50,7 +50,7 @@ async function boot() {
       fetchBytes(ASSETS.music, bump),
       fetchBytes(ASSETS.avatar, bump),
       image(ASSETS.logo),
-      import('./main.js').then((m) => { bump(900000); return m; }),
+      import('./main.js?v=cedd08947f').then((m) => { bump(900000); return m; }),
       document.fonts?.load('400 40px "Alfa Slab One"').catch(() => {}),
     ]);
     const avatar = await gunzip(avatarGz);

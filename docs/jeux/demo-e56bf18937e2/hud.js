@@ -1,5 +1,5 @@
 // DOM HUD: ammo, act bar, word chips, messages, floating damage numbers, wind, screens, share image.
-import { TITLE, PRESAVE_URL, SHARE_URL } from './config.js';
+import { TITLE, PRESAVE_URL, SHARE_URL } from './config.js?v=cedd08947f';
 
 const $ = (id) => document.getElementById(id);
 // French typography: no line break before ! ? : ;

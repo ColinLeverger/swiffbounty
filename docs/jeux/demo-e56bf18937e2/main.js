@@ -1,14 +1,14 @@
 // Wiring: game loop, input (tap where you throw, tap to swat), screens, mode,
 // level and difficulty choice, end-screen actions, test hooks.
-import { Game } from './game.js';
-import { Audio } from './audio.js';
-import { Hud, shareImage, share, fr } from './hud.js';
-import { TITLE, SHARE_URL, STORAGE_KEY, DIFFS } from './config.js';
-import { THEME_IDS } from './theme.js';
-import { readChallenge, challengeUrl, cleanName, cleanLevel, cleanDiff, NAME_MAX } from './challenge.js';
-import { pref } from './prefs.js';
-import { toScreen } from './pick.js';
-import { today } from './seed.js';
+import { Game } from './game.js?v=cedd08947f';
+import { Audio } from './audio.js?v=cedd08947f';
+import { Hud, shareImage, share, fr } from './hud.js?v=cedd08947f';
+import { TITLE, SHARE_URL, STORAGE_KEY, DIFFS } from './config.js?v=cedd08947f';
+import { THEME_IDS } from './theme.js?v=cedd08947f';
+import { readChallenge, challengeUrl, cleanName, cleanLevel, cleanDiff, NAME_MAX } from './challenge.js?v=cedd08947f';
+import { pref } from './prefs.js?v=cedd08947f';
+import { toScreen } from './pick.js?v=cedd08947f';
+import { today } from './seed.js?v=cedd08947f';
 
 const $ = (id) => document.getElementById(id);
 const pts = (n) => n.toLocaleString('fr-FR');

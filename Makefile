@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help test smoke unlisted
+.PHONY: help test smoke unlisted stamp prepush
 
 # game checked by `make smoke`; the demo folder is unlisted on purpose (see GAMES.md)
 GAME ?= jeux/demo-e56bf18937e2
@@ -13,7 +13,7 @@ test: ## Serve docs/ at http://localhost:8080 (Ctrl+C to stop)
 
 # memory ceiling of the headless browser run; raise with `make smoke SMOKE_MEM=8G`
 SMOKE_MEM ?= 4G
-smoke: unlisted ## Headless check of docs/$(GAME)/ (playwright-core + Chromium); screenshots in tools/smoke-shots/
+smoke: unlisted stamp-ok ## Headless check of docs/$(GAME)/ (playwright-core + Chromium); screenshots in tools/smoke-shots/
 	@if command -v systemd-run >/dev/null 2>&1; then \
 	  GAME=$(GAME) systemd-run --user --scope -q -p MemoryMax=$(SMOKE_MEM) -p MemorySwapMax=0 -- node tools/smoke.mjs; \
 	else GAME=$(GAME) node tools/smoke.mjs; fi
@@ -25,3 +25,11 @@ unlisted: ## Fail if a site page links to a game under docs/jeux/, or a demo lac
 	  grep -q 'name="robots" content="noindex' "$$d/index.html" || { echo "FAIL: $$d has no noindex"; exit 1; }; \
 	  grep -q "DEMO = true" "$$d/config.js" || { echo "FAIL: $$d is not flagged DEMO"; exit 1; }; done
 	@echo "unlisted OK"
+
+stamp: ## Write the ?v= version stamps on each game's imports and assets (after any game change)
+	@python3 tools/stamp.py
+
+stamp-ok:
+	@python3 tools/stamp.py --check
+
+prepush: unlisted stamp-ok ## Run before every push: games unlisted, version stamps fresh

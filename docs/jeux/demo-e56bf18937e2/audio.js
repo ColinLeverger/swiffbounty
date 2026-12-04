@@ -1,6 +1,6 @@
 // Music bed + beat clock + procedural sound effects (WebAudio).
-import { BPM, BEAT_OFFSET } from './config.js';
-import { musicFilter } from './musicfilter.js';
+import { BPM, BEAT_OFFSET } from './config.js?v=cedd08947f';
+import { musicFilter } from './musicfilter.js?v=cedd08947f';
 
 const PERIOD = 60 / BPM;
 
