@@ -63,11 +63,16 @@ body.playing #streak { opacity: 1; }
 #streak.lv2 #mult { color: #48f0ff; } #streak.lv3 #mult { color: var(--gold); font-size: 22px; }
 #streak.lv3 i.on { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
 #onbeat { left: 50%; bottom: calc(84px + var(--sb)); transform: translate(-50%, 0); font-size: clamp(22px, 6vmin, 40px); color: #48f0ff; opacity: 0; white-space: nowrap; }
-#meter { right: calc(14px + var(--sr)); top: 26%; height: 44%; width: 26px; border: 3px solid #000; border-radius: 14px; overflow: visible; opacity: 0; transition: opacity .15s;
-  background: linear-gradient(to top, #4a4a52 0 18%, var(--green) 18% 94%, var(--red) 94%); box-shadow: 0 3px 0 #000; }
-#meter.show { opacity: 1; }
-#pk { position: absolute; left: -9px; right: -9px; height: 8px; margin-bottom: -4px; background: #fff; border: 2px solid #000; border-radius: 4px; box-shadow: 0 0 10px #48f0ff; }
-#meter .tick { position: absolute; right: 100%; margin: 0 6px -9px 0; height: 18px; width: 18px; border-radius: 50%; background: var(--gold); border: 2px solid #000; }
+/* floating damage numbers over the boss (positioned from JS) */
+#pops div { position: fixed; left: 0; top: 0; font-size: clamp(20px, 4.2vmin, 34px); color: #fff; opacity: 0; white-space: nowrap; will-change: transform; }
+#pops div.show { opacity: 1; }
+#pops div.crit { color: var(--gold); font-size: clamp(22px, 5vmin, 40px); }
+#pops div.small { font-size: clamp(15px, 3vmin, 24px); color: #ddd; }
+#pops div.love { color: #ff7aa2; } #pops div.love.crit { color: #ff3b7a; }
+/* level 2 wind: direction and strength (arrows) */
+#wind { left: calc(10px + var(--sl)); top: calc(62px + var(--st)); font: 800 13px/1 Inter, sans-serif; letter-spacing: .06em; color: #fff; opacity: 0; transition: opacity .3s; display: flex; gap: 6px; align-items: center; }
+#wind.show { opacity: 1; }
+#windar { font-size: 22px; color: #48f0ff; letter-spacing: -.1em; min-width: 3ch; }
 #mute { position: fixed; left: calc(10px + var(--sl)); bottom: calc(10px + var(--sb)); z-index: 5; width: 44px; height: 44px; border-radius: 12px; border: 2px solid #000; background: rgba(0,0,0,.55); color: #fff; padding: 9px; cursor: pointer; }
 #mute svg { width: 100%; height: 100%; display: block; }
 body.fallback #mute { display: none; }
@@ -78,7 +83,7 @@ body.fallback #mute { display: none; }
   padding: calc(20px + var(--st)) calc(18px + var(--sr)) calc(20px + var(--sb)) calc(18px + var(--sl)); background: radial-gradient(ellipse at 50% 40%, rgba(11,10,20,.25), rgba(11,10,20,.88) 75%); overflow: auto; }
 .screen[hidden], [hidden] { display: none !important; }
 /* the DÉMO badge shows during play only; the screens carry a small mark in their footer instead */
-#demo { position: fixed; top: calc(var(--st) + 92px); right: calc(var(--sr) + 10px); z-index: 3; font: 700 11px Inter, sans-serif; letter-spacing: .08em; color: #0b0a14; background: var(--gold); padding: 3px 8px; border-radius: 99px; pointer-events: none; }
+#demo { position: fixed; top: calc(var(--st) + 124px); right: calc(var(--sr) + 10px); z-index: 3; font: 700 11px Inter, sans-serif; letter-spacing: .08em; color: #0b0a14; background: var(--gold); padding: 3px 8px; border-radius: 99px; pointer-events: none; }
 body:not(.playing) #demo { display: none; }
 .foot { font-size: 13px !important; color: #a9a2c4 !important; }
 .pick { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
@@ -86,6 +91,7 @@ body:not(.playing) #demo { display: none; }
 .opt { font: 800 15px/1 Inter, sans-serif; padding: 10px 14px; border: 2px solid #000; border-radius: 12px; background: rgba(255,255,255,.12); color: #fff; cursor: pointer; box-shadow: 0 3px 0 #000; }
 .opt[aria-pressed="true"] { background: var(--yellow); color: #000; }
 .opt[data-mode="amour"][aria-pressed="true"] { background: #ff5c8a; color: #fff; }
+.opt[data-diff="hard"][aria-pressed="true"] { background: var(--red); color: #fff; }
 .opt:disabled { opacity: .55; cursor: not-allowed; }
 .opt:focus-visible { outline: 3px solid #48f0ff; outline-offset: 2px; }
 .btn.green { background: #7bc24a; }
@@ -118,7 +124,7 @@ body.ready #load, body.ready #loadpct { display: none; }
 @keyframes hot { 50% { transform: scale(1.06); } }
 #poster { background: radial-gradient(ellipse at 50% 30%, #2a1630, #0b0a14 70%); }
 a { color: var(--yellow); }
-@media (max-aspect-ratio: 1/1) { #meter { top: 50%; height: 34%; } #say { top: calc(57% + var(--st)); } .screen .logo { width: min(50vw, 22vh, 260px); } .screen { gap: 10px; } }
+@media (max-aspect-ratio: 1/1) { #say { top: calc(57% + var(--st)); } .screen .logo { width: min(50vw, 22vh, 260px); } .screen { gap: 10px; } }
 @media (max-width: 520px) { #top { grid-template-columns: 1fr 1.3fr 1fr; gap: 6px; } #ammo i { width: 24px; height: 26px; } #ammon { font-size: 22px; } #sc { font-size: 18px; } .chip { font-size: 8.5px; padding: 3px 5px; } #tip { padding: 0 60px; } .opt { font-size: 14px; padding: 9px 11px; } .screen p { font-size: 14px; } }
 @media (max-height: 760px) { .screen .logo { width: min(40vw, 16vh, 220px); } .screen h1 { font-size: clamp(26px, 6.5vmin, 54px); } }
 @media (prefers-reduced-motion: reduce) { #hpfill { transition: none; } }
@@ -139,7 +145,8 @@ a { color: var(--yellow); }
 <div class="h" id="beat"></div>
 <div class="h display stroke" id="onbeat"></div>
 <div class="h" id="streak" aria-label="Série ON BEAT"><i></i><i></i><i></i><i></i><span id="mult" class="display stroke">×1</span></div>
-<div class="h" id="meter"><div class="tick"></div><div class="tick"></div><div class="tick"></div><div id="pk"></div></div>
+<div class="h" id="pops" aria-hidden="true"><div></div><div></div><div></div><div></div><div></div><div></div></div>
+<div class="h stroke" id="wind" aria-label="Vent">VENT <span id="windar" class="display">·</span></div>
 <button id="mute" type="button" aria-label="Couper le son" aria-pressed="false">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M17 9l5 6M22 9l-5 6"/></svg>
 </button>
@@ -149,7 +156,7 @@ a { color: var(--yellow); }
   <h1 class="display stroke">POLICE WON'T STOP ME</h1>
   <div class="stripes"></div>
   <p id="pitch">Une masse, des grenades. Fais tomber le mur, casse les caméras de l’hélico, puis fais sauter la fortune du patron.</p>
-  <p class="howto"><b>1<sup>er</sup> toucher</b> : la direction. <b>2<sup>e</sup></b> : la hauteur. Tape sur le temps : la série monte jusqu’à <b>×3</b>. Contre le patron, <b>touche ses objets</b> en vol.</p>
+  <p class="howto"><b>Touche là où tu lances.</b> Pile sur le temps, ça part droit et la série monte jusqu’à <b>×3</b>. Contre le patron, <b>touche ses objets</b> en vol.</p>
   <div class="pick" role="group" aria-label="Mode">
     <button type="button" class="opt" data-mode="amour" aria-pressed="false">Mode amour 💘</button>
     <button type="button" class="opt" data-mode="grenade" aria-pressed="true">Mode grenade 💣</button>
@@ -158,6 +165,10 @@ a { color: var(--yellow); }
     <span class="picklbl">Choisir un niveau</span>
     <button type="button" class="opt" data-level="1" aria-pressed="true">1 · La ville</button>
     <button type="button" class="opt" data-level="2" aria-pressed="false">2 · La campagne</button>
+  </div>
+  <div class="pick" role="group" aria-label="Difficulté">
+    <button type="button" class="opt" data-diff="normal" aria-pressed="true">Normal</button>
+    <button type="button" class="opt" data-diff="hard" aria-pressed="false">Difficile 🔥</button>
   </div>
   <p class="daily" id="daily"></p>
   <p class="chal display stroke" id="chal" hidden></p>

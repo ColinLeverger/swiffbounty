@@ -1,13 +1,14 @@
 // Act 2: a police helicopter hovers over the wall and lowers 3 surveillance
-// cameras on cables. Visuals and the cameras' positions; the rules live in game.js.
-// Nobody hangs from the cables: the targets are objects.
+// cameras on cables (level 1), or 3 surveillance drones zip in front of the wall
+// (level 2: smaller, faster, seeded zigzag patterns). Visuals and the targets'
+// positions; the rules live in game.js. The targets are objects, never people.
 import * as THREE from 'three';
 import { toon, mergeParts, M4 } from './toon.js';
 import { sm, lp } from './avatar.js';
 
 export const ZH = -1.2; // plane of the hanging cameras, just in front of the wall
 const HPOS = [[-4.4, 5.4], [0.3, 3.4], [4.4, 6.6]]; // camera centre x, y once the cables are down
-export const CAM_W = 1.5, CAM_H = 1.25; // half extents of a camera's hit box
+const CAM_W = 1.5, CAM_H = 1.25; // half extents of a camera's hit box (a drone's is scaled by its size)
 const HOVER = new THREE.Vector3(0, 12.9, -2.6);
 
 function policeDecal() {
@@ -35,6 +36,19 @@ function body() {
       [new THREE.BoxGeometry(0.12, 0.7, 0.12), DARK, M4(0.9, -1.2, z * 0.85)],
     ]),
     [new THREE.CylinderGeometry(0.25, 0.3, 0.3, 8), METAL, M4(-1.6, -0.95, 0)],
+  ]);
+}
+
+// a surveillance drone, ~2.4 units across: body, 4 arms and rotors, a lens toward the street (-z)
+function droneGeometry() {
+  const BODY = 0x2b2f3a, ARM = 0x4a505e, ROTOR = 0x9aa3b4, GLASS = 0x1b2a44;
+  return mergeParts([
+    [new THREE.BoxGeometry(1.1, 0.42, 1.1), BODY],
+    [new THREE.SphereGeometry(0.3, 10, 7), GLASS, M4(0, -0.18, -0.5)],
+    ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].flatMap(([a, b]) => [
+      [new THREE.BoxGeometry(0.14, 0.1, 1.2), ARM, M4(a * 0.45, 0.05, b * 0.45, 0, a * b * Math.PI / 4)],
+      [new THREE.CylinderGeometry(0.46, 0.46, 0.04, 12), ROTOR, M4(a * 0.85, 0.2, b * 0.85)],
+    ]),
   ]);
 }
 
@@ -68,12 +82,22 @@ export class Heli {
     const rg = new THREE.CylinderGeometry(0.04, 0.04, 1, 5); rg.translate(0, 0.5, 0);
     this.ropes = new THREE.InstancedMesh(rg, toon({ color: 0x2a2c33 }), 3); this.ropes.frustumCulled = false; scene.add(this.ropes);
     // cameras and their lights: one instanced draw each
-    this.cams = new THREE.InstancedMesh(cameraGeometry(), toon({ vertexColors: true }, { rim: 0.8 }), 3); this.cams.frustumCulled = false; scene.add(this.cams);
+    this.geos = { cam: cameraGeometry(), drone: droneGeometry() };
+    this.cams = new THREE.InstancedMesh(this.geos.cam, toon({ vertexColors: true }, { rim: 0.8 }), 3); this.cams.frustumCulled = false; scene.add(this.cams);
     this.leds = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), 3); this.leds.frustumCulled = false; scene.add(this.leds);
     this.tIn = -1e9; this.tOut = 1e9; this.on = false;
     this._v = new THREE.Vector3(); this._h = new THREE.Vector3(); this._a = new THREE.Vector3(); this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._s = new THREE.Vector3(); this._up = new THREE.Vector3(0, 1, 0);
     this._e = new THREE.Euler(); this._p = new THREE.Vector3(); this._one = new THREE.Vector3(1, 1, 1); this._c = new THREE.Color();
     this.pos = [0, 1, 2].map(() => ({ x: 0, y: 0 }));
+    this.setDrones(false);
+  }
+
+  // drones (level 2) or cameras on cables (level 1). rnd: the run's seeded PRNG (zigzag
+  // phases and rates), speed: pattern speed, size: drone scale (its hit box scales too)
+  setDrones(on, rnd = Math.random, speed = 1, size = 0.75) {
+    this.drones = on; this.cams.geometry = on ? this.geos.drone : this.geos.cam;
+    this.size = on ? size : 1; this.hw = CAM_W * this.size; this.hh = CAM_H * this.size;
+    this.zz = [0, 1, 2].map(() => ({ fx: (0.55 + rnd() * 0.35) * speed, fy: (1.1 + rnd() * 0.6) * speed, px: rnd() * 2, py: rnd() * 6.283, ax: 1.6 + rnd() * 0.9 }));
   }
 
   start(T) { this.tIn = T; this.tOut = 1e9; this.on = true; }
@@ -89,6 +113,13 @@ export class Heli {
   camAt(i, T) {
     const h = this.where(T, this._v), a = T - this.tIn, k = sm(1.8 + i * 0.35, 3.8 + i * 0.35, a);
     const p = this.pos[i];
+    if (this.drones) {
+      // zigzag: a triangle wave across (sharp turns), a quicker bob up and down; they drop in from the sky
+      const z = this.zz[i], u = T * z.fx + z.px, tw = 2 * Math.abs(2 * (u - Math.floor(u + 0.5))) - 1;
+      p.x = lp(HPOS[i][0] * 2.2, HPOS[i][0] + tw * z.ax, k) - 45 * sm(0, 3.5, T - this.tOut) ** 2;
+      p.y = lp(17, HPOS[i][1] + Math.sin(T * z.fy * 2.2 + z.py) * 0.8, k) + 8 * sm(0, 3.5, T - this.tOut);
+      return p;
+    }
     p.x = h.x + HPOS[i][0] + Math.sin(T * 1.2 + i * 2.1) * 0.75 * k;
     p.y = lp(h.y - 3.2, HPOS[i][1], k) + Math.sin(T * 2.1 + i) * 0.12;
     return p;
@@ -102,7 +133,7 @@ export class Heli {
     if (!this.on) { this.cams.visible = this.leds.visible = false; return; }
     const h = this.where(T, this._h);
     const gone = T - this.tOut > 3.6;
-    this.g.visible = !gone;
+    this.g.visible = !gone && !this.drones;
     this.g.position.copy(h);
     this.g.rotation.set(0.04 * Math.sin(T * 3), 0, -0.08 + 0.05 * Math.sin(T * 0.9) + 0.25 * sm(0, 1.5, T - this.tOut) - 0.18 * (1 - sm(0, 2.4, T - this.tIn)));
     this.rotor.rotation.y = T * 23; this.tail.rotation.y = T * 31;
@@ -122,15 +153,17 @@ export class Heli {
         if (gone) continue;
       }
       if (gone && love) continue;
-      this._m.compose(this._p.set(x, y, ZH), this._q.setFromEuler(this._e.set(tilt, Math.sin(T * 0.8 + i) * 0.35 * (live ? 1 : 0), roll)), this._one);
+      if (this.drones && live) roll += Math.sin(T * 9 + i) * 0.12;
+      this._m.compose(this._p.set(x, y, ZH), this._q.setFromEuler(this._e.set(tilt, Math.sin(T * 0.8 + i) * 0.35 * (live && !this.drones ? 1 : 0), roll)), this._s.setScalar(this.size));
       this.cams.setMatrixAt(nc, this._m);
       // red light on top front of the body; amour after a hit: pink, then off
-      this._s.set(0.45, 0.45, -1.0).applyQuaternion(this._q).add(this._p);
+      if (this.drones) this._s.set(0, 0.32 * this.size, -0.55 * this.size); else this._s.set(0.45, 0.45, -1.0);
+      this._s.applyQuaternion(this._q).add(this._p);
       this._m.compose(this._s, this._q, this._one); this.leds.setMatrixAt(nc, this._m);
       if (led >= 0) this.leds.setColorAt(nc, this._c.setRGB(3 * led + 0.15, 0.05, 0.05));
       else this.leds.setColorAt(nc, this._c.setRGB(3.2 * -led, 0.6 * -led, 1.6 * -led));
       nc++;
-      if (!cable) { blob.add(x, ZH, 1.6); continue; }
+      if (!cable || this.drones) { blob.add(x, ZH, 1.6 * this.size); continue; }
       // cable: from the skid to the camera's mount
       this._a.set(h.x + HPOS[i][0] * 0.25, h.y - 1.5, h.z + 0.3);
       this._s.set(x, y + 1.25, ZH).sub(this._a);

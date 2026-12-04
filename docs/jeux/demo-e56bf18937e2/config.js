@@ -25,7 +25,6 @@ export const ASSETS = {
 // Release track police-wont-stop-me.mp3 (kept out of git): 138.00 BPM, 0.487 s.
 export const BPM = 94.67;
 export const BEAT_OFFSET = 0.406;
-export const BEAT_WINDOW = 0.11; // seconds either side of a beat that count as ON BEAT
 
 export const PALETTE = {
   red: 0xf04a23,
@@ -34,32 +33,56 @@ export const PALETTE = {
   green: 0x6a8435,
 };
 
-// Gameplay. No dead time: the next shot is ready while up to 2 are in the air,
-// so a shot takes ~2.5-3 s. Four acts: the wall down to half, the helicopter
-// cameras, the rest of the wall, then the boss. Ammo is also life: won (cameras,
-// wall down, swatted items) and lost (items that land, the super attack).
-// Balance figures from the simulated players are in GAMES.md.
+// Gameplay. One tap throws toward the tapped point; up to 2 shots in the air.
+// Four acts: the wall down to half, the helicopter cameras (drones on level 2),
+// the rest of the wall, then the boss in 3 phases. Ammo is also life: won
+// (cameras, wall down, swatted items) and lost (items that land, the super attack).
+// RULES is the default difficulty ("Normal": short and forgiving, the game
+// promotes a song). HARD is merged over it for "Difficile". Wall thresholds
+// (heliAt, copsAt, swayAt) are fractions of wallHp. Balance figures in GAMES.md.
 export const RULES = {
-  grenades: 24, // starting ammo
+  grenades: 30, // starting ammo
   wallHp: 100,
-  heliAt: 50, // wall HP where the helicopter comes (act 2)
+  heliAt: 0.5, // wall share left when the helicopter comes (act 2)
   heliBonus: 6, // ammo for the 3 surveillance cameras
-  breakBonus: 24, // ammo when the wall falls and the boss comes
-  boss: { hp: 140, spot: 11, comboStep: 1.5, comboMax: 5, body: 3, swat: 2, land: 1, steal: 4, cancel: 500 },
-  wordHits: 4, // hits needed to destroy one graffiti word
-  wordDamage: 2.8, // first word hit
+  breakBonus: 14, // ammo when the wall falls and the boss comes
+  beatWindow: 0.11, // seconds either side of a beat that count as ON BEAT: the shot lands dead-on
+  drift: 1.5, // off-beat drift at the worst timing (world units, seeded direction)
+  boss: {
+    hp: 85, spot: 11, comboStep: 1.5, comboMax: 5, body: 3, crit: 4, critRadius: 0.55,
+    swat: 2, land: 1, steal: 4, cancel: 500,
+    phases: [2 / 3, 1 / 3], // HP shares where he loses one luxury item for good
+    itemDur: [3.6, 3.1], throwGap: [4.4, 3.4], // item flight time and gap, before / after half HP
+    chargeFirst: 13, chargeEvery: 16,
+  },
+  wordHits: 7, // hits needed to destroy one graffiti word
+  wordDamage: 1.8, // first word hit
   comboStep: 1, // + per consecutive word hit
   comboMax: 2,
   critBonus: 1.5, // impact inside the glowing marker
   critRadius: 1.15,
   wallDamage: 2, // plain wall hit: small but it adds up, and keeps the combo
-  onBeatDamage: 0.5, // per on-beat lock
-  streakDamage: 1, // per streak level above x1 (x2 after 2 on-beat locks in a row, x3 after 4)
-  copsAt: [75, 30], // wall HP thresholds where a riot cop joins (acts 1 and 3)
-  swayAt: 50, // markers start to move
-  fastAt: 40, // meters go faster
-  // meter half-cycle, in beats: first two shots slow, then normal, then fast
-  sweepBeats: { learn: 4, normal: 4, fast: 3 },
+  onBeatDamage: 0.5, // a shot thrown on the beat
+  streakDamage: 1, // per streak level above x1 (x2 after 2 on-beat shots in a row, x3 after 4)
+  copsAt: [0.75, 0.3], // wall shares where a riot cop joins (acts 1 and 3)
+  swayAt: 0.5, // markers start to move
+  // level 2 "La campagne": one new rule per act
+  country: { wind: 1.3, windRate: 0.22, droneSpeed: 0.8, droneSize: 0.95, cowSpeed: 1.1 },
+  l2: { grenades: 8, heliBonus: 4 }, // extra ammo on level 2: wind and drones cost shots
 };
+export const HARD = {
+  grenades: 50, wallHp: 240, breakBonus: 12, beatWindow: 0.08, drift: 2.2, wordHits: 18, wordDamage: 1.4, comboMax: 1.5,
+  l2: { grenades: 0, heliBonus: 0 },
+  boss: { hp: 140, itemDur: [3.1, 2.6], throwGap: [3.7, 2.8], chargeFirst: 11, chargeEvery: 14 },
+  country: { wind: 2.8, windRate: 0.3, droneSpeed: 1.45, droneSize: 0.65, cowSpeed: 1.4 },
+};
+export const DIFFS = ['normal', 'hard'];
+// RULES with HARD merged over it (one level of nesting)
+export function rulesFor(diff) {
+  if (diff !== 'hard') return RULES;
+  const r = { ...RULES };
+  for (const [k, v] of Object.entries(HARD)) r[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...RULES[k], ...v } : v;
+  return r;
+}
 
 export const STORAGE_KEY = 'pwsm-record';

@@ -1,33 +1,34 @@
-// Game: V1's state machine and rules, words as targets, beat-locked meters,
-// four acts (wall, helicopter cameras, rest of the wall, boss), camera direction, and per-frame
-// orchestration of the scene. Mode-specific words and looks come from theme.js.
+// Game: V1's state machine and rules, words as targets, tap-to-throw aim with
+// beat timing as precision, four acts (wall, helicopter cameras or drones, rest
+// of the wall, boss in 3 phases), level 2's wind and crossing cows, camera
+// direction, and per-frame orchestration of the scene. Mode-specific words and
+// looks come from theme.js, the numbers from config.js (rulesFor(difficulty)).
 import * as THREE from 'three';
-import { RULES, STORAGE_KEY, BEAT_WINDOW } from './config.js';
+import { rulesFor, STORAGE_KEY, BPM } from './config.js';
 import { Avatar, pose, placement, cl, sm, lp } from './avatar.js';
 import { World, blobs } from './world.js';
 import { Wall } from './wall.js';
 import { Cop, NONE } from './cops.js';
-import { Heli, ZH, CAM_W, CAM_H } from './heli.js';
-import { Boss, SPOT_NAMES, SPOT_BITS } from './boss.js';
+import { Heli, ZH } from './heli.js';
+import { Boss } from './boss.js';
+import { ZLANE, COW_HW, COW_H } from './country.js';
 import { THEMES } from './theme.js';
 import { rng, today } from './seed.js';
-import { pick } from './pick.js';
+import { pick, toScreen } from './pick.js';
 import { createFx } from './fx.js';
 import { createPost } from './post.js';
 import { toon, mergeParts, M4 } from './toon.js';
 
 export const Z0 = -15, ZW = -0.4, ZC = -9, TF = 1.0, GRAV = 4.2;
-const SHIELD_TOP = 4.45, SHORT = 0.18, OVER = 0.94, AMP = 7.4;
+const SHIELD_TOP = 4.45, WALL_TOP = 14.6, LOW = 0.4;
 const MAX_FLIGHT = 2; // shots in the air at once: more is unreadable
 const PILE_MAX = 30;
-const AIMING = new Set(['aimX', 'aimY', 'swing', 'wait']);
+const HALF_BEAT = 30 / BPM; // the worst timing: half a beat off
+const AIMING = new Set(['aim', 'wait']);
 // feature-detected: navigator.vibrate does not exist on iOS
 const buzz = (p) => { try { navigator.vibrate?.(p); } catch (_) { /* not allowed */ } };
 const POSE = { ...NONE }; // reused every frame, no allocation
 const copPose = (walk, run, ph, hold, fear, reach, back) => { POSE.walk = walk; POSE.run = run; POSE.ph = ph; POSE.hold = hold; POSE.fear = fear; POSE.reach = reach; POSE.back = back; return POSE; };
-const tri = (x) => { x = ((x % 2) + 2) % 2; return x < 1 ? x : 2 - x; };
-export const hitY = (g) => (g > OVER ? 19 : g < SHORT ? -1 : 0.6 + (g - SHORT) / (OVER - SHORT) * 13.2);
-const gForY = (y) => SHORT + (y - 0.6) / 13.2 * (OVER - SHORT);
 
 function grenadeGeometry() {
   return mergeParts([
@@ -79,7 +80,7 @@ export class Game {
     const gm = toon({ vertexColors: true }, { rim: 0.6 });
     // shots on the tee and in the air: one instanced draw
     this.gren = new THREE.InstancedMesh(this.geos.grenade, gm, MAX_FLIGHT + 2); this.gren.frustumCulled = false; scene.add(this.gren);
-    this.balls = Array.from({ length: MAX_FLIGHT }, () => ({ on: false, t: 0, x: 0, y: 0, short: false, over: false, land: 0, checked: false, ck2: false, taps: 0, mult: 1 }));
+    this.balls = Array.from({ length: MAX_FLIGHT }, () => ({ on: false, t: 0, x: 0, y: 0, short: false, over: false, land: 0, checked: false, ck2: false, ck3: false, ob: false, wind: 0, mult: 1 }));
     this.pile = new THREE.InstancedMesh(this.geos.grenade, gm, PILE_MAX); scene.add(this.pile);
     this.trail = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.6, 0.4), transparent: true, opacity: 0.8 }), 10 * MAX_FLIGHT);
     this.trail.frustumCulled = false; scene.add(this.trail);
@@ -91,13 +92,13 @@ export class Game {
     this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3(); this._v3 = new THREE.Vector3(); this._m = new THREE.Matrix4(); this._e = new THREE.Euler();
     this.flashPos = new THREE.Vector3(0, 3, -1);
     this.target = new THREE.Vector3(0, 0, Z0); // where the boss aims his items
-    // current targets for the HUD meter (3 slots): words, cameras or the boss's objects
-    this.tg = [0, 1, 2].map(() => ({ g: 0, hp: 0 }));
+    this._tap = { x: 0, y: 0, gx: 0, gz: null }; this._ret = { x: 0, y: 0, gx: 0, gz: null };
+    this.hoverS = null; // last pointer position (CSS px): the reticle follows it
     this.T = 0; this.st = 'start'; this.ts = 0; this.timeScale = 1; this.slowLeft = 0;
     this.lastBeat = 0; this.shake = 0; this.flashK = 0; this.white = 0;
     this.blasts = [];
     this.seed = today(); // daily wall: the layout of a run comes from the date
-    this.level = 1; this.theme = THEMES.grenade;
+    this.level = 1; this.theme = THEMES.grenade; this.setDiff('normal');
     this.newRound(false);
     this.st = 'start';
     this.resize();
@@ -108,43 +109,50 @@ export class Game {
     this.gren.geometry = this.pile.geometry = this.geos[this.theme.projectile];
     this.trail.material.color.setRGB(...this.theme.trail);
   }
-  setLevel(n) { this.level = n; this.fx.day = n === 2; this.world.setLevel(n); this.wall.uniforms.uIvy.value = n === 2 ? 1 : 0; }
-  get recordKey() { return STORAGE_KEY + (this.level > 1 ? '-n' + this.level : ''); }
+  setLevel(n) { this.level = n; this.fx.day = n === 2; this.world.setLevel(n); this.wall.uniforms.uIvy.value = n === 2 ? 1 : 0; this.boss.setVariant(n === 2 ? 'proprio' : 'patron'); }
+  // 'normal' (short, forgiving) or 'hard' ("Difficile"): only the numbers change
+  setDiff(d) { this.diff = d === 'hard' ? 'hard' : 'normal'; this.R = rulesFor(this.diff); }
+  get recordKey() { return STORAGE_KEY + (this.level > 1 ? '-n' + this.level : '') + (this.diff === 'hard' ? '-hard' : ''); }
+  // level 2 calls the act-2 targets drones: same rules, other words
+  cw(t) { return this.level === 2 ? t.replace(/une caméra/g, 'un drone').replace(/CAMÉRA/g, 'DRONE').replace(/caméra/g, 'drone').replace(/Elles filment/g, 'Ils filment') : t; }
+  // the boss's own name in the generic texts (LE PATRON on level 1)
+  bw(t) { const w = this.boss.V.word; return t.replace(/PATRON/g, w).replace(/patron/g, w.toLowerCase()); }
 
   // ---- round ----
   newRound(go = true) {
-    // same date (and level), same run: markers, sway, cop patrols, boss spots and items. Run time restarts at 0.
-    const key = 'pwsm:' + this.seed + (this.level > 1 ? ':n' + this.level : '');
+    // same date (level and difficulty), same run: markers, sway, cop patrols, boss spots and items,
+    // off-beat drift directions, wind, drones and cows. Run time restarts at 0.
+    const R = this.R, key = 'pwsm:' + this.seed + (this.level > 1 ? ':n' + this.level : '') + (this.diff === 'hard' ? ':hard' : '');
     const rnd = rng(key);
-    this.rngSpot = rng(key + ':spots'); this.rngItem = rng(key + ':items');
+    this.rngSpot = rng(key + ':spots'); this.rngItem = rng(key + ':items'); this.rngAim = rng(key + ':aim');
+    const rw = rng(key + ':wind'), C = R.country, two = this.level === 2;
+    this.windP = { a: two ? C.wind : 0, w: C.windRate, p1: rw() * 6.283, p2: rw() * 6.283 }; this.wind = 0;
+    this.heli.setDrones(two, rng(key + ':drones'), C.droneSpeed, C.droneSize);
+    this.world.country.setLane(two, rng(key + ':cows'), C.cowSpeed);
     this.T = 0;
     this.copP = [0, 1].map(() => ({ w: 0.6 + rnd() * 0.5, ph: rnd() * 6.283, amp: 4.6 + rnd() * 1.2 }));
-    this.ammo = RULES.grenades; this.hp = RULES.wallHp; this.score = 0; this.combo = 0; this.shots = 0;
-    this.act = 1; this.camHit = [-1, -1, -1]; this.camY = [0, 0, 0]; this.camX = [0, 0, 0]; this.blocks = 0;
+    this.ammo = R.grenades + (this.level === 2 ? R.l2.grenades : 0); this.hp = R.wallHp; this.score = 0; this.combo = 0; this.shots = 0;
+    this.act = 1; this.camHit = [-1, -1, -1]; this.camY = [0, 0, 0]; this.camX = [0, 0, 0]; this.blocks = 0; this.cowBlocks = 0;
     for (const b of this.balls) b.on = false;
     this.chain = 0; this.launchT = -9; this.lastHitT = 0; this.stopT = 0; this.audio.setOpen(0); this.hud.streak(0, 1);
     this.blasts.length = 0; this.shake = 0; this.winT = this.loseT = this.breakT = 0; this.wallDone = false; this.shown = false; this.phi = -0.12;
-    this.tx = 0; this.ty = 0.5; this.taps = 0; this.copsOn = 0; this.copEnter = [0, 0]; this.warm = [-9, -9];
+    this.copsOn = 0; this.retT = -9; this.copEnter = [0, 0]; this.warm = [-9, -9];
     this.white = 0; this.timeScale = 1; this.slowLeft = 0; this.nextSnd = 3; this.chopT = 0; this.hurtT = -9; this.countdown = -1;
     this.wall.reset(rnd); this.fx.clear(); this.heli.hide(); this.boss.hide(); this.audio.stopCharge();
-    this.hud.msgUntil = 1e-9; this.hud.tick(1);
-    this.computeTicks();
-    if (go) this.set('aimX');
+    this.hud.msgUntil = 1e-9; this.hud.tick(1); this.hud.clearPops();
+    if (go) this.set('aim');
   }
   set(s) { this.st = s; this.ts = this.T; }
-  computeTicks() { for (const w of this.wall.words) w.g = cl(gForY(w.y)); }
   inFlight() { let n = 0; for (const b of this.balls) if (b.on) n++; return n; }
-  // streak multiplier from consecutive on-beat locks: x2 after 2, x3 after 4
+  // streak multiplier from consecutive on-beat shots: x2 after 2, x3 after 4
   level_() { return this.chain >= 4 ? 3 : this.chain >= 2 ? 2 : 1; }
-  halfBeats() {
-    const fast = this.act === 4 ? this.boss.hp <= 50 : this.hp <= RULES.fastAt;
-    return this.shots < 2 ? RULES.sweepBeats.learn : fast ? RULES.sweepBeats.fast : RULES.sweepBeats.normal;
-  }
+  // level 2: sideways wind at T (world units a shot is pushed at the wall), seeded, two slow waves
+  windAt(T) { const W = this.windP; return W.a * (0.7 * Math.sin(T * W.w + W.p1) + 0.3 * Math.sin(T * W.w * 2.7 + W.p2)); }
   burst(x, y, z, big) { if (this.theme.burst === 'love') this.fx.love(x, y, z, big); else this.fx.blast(x, y, z, big); }
 
   lock(ob) {
     const lv = this.level_();
-    if (ob) { this.taps++; this.chain++; this.audio.onBeat(); this.beatFlash = 1; }
+    if (ob) { this.chain++; this.audio.onBeat(); this.beatFlash = 1; }
     else { this.chain = 0; this.audio.tick2(); }
     const nl = this.level_();
     if (ob) this.hud.onBeat(nl > lv ? nl : 0);
@@ -152,15 +160,41 @@ export class Game {
     this.audio.setOpen(Math.min(1, this.chain / 4));
     return ob;
   }
-  tapOnBeat() { return this.lock(Math.abs(this.audio.offBeat()) <= BEAT_WINDOW); }
-  tap() {
-    if (this.st === 'aimX') { this.taps = 0; this.tapOnBeat(); this.y0Beat = Math.floor(this.audio.beat); this.set('aimY'); this.ty = 0; }
-    else if (this.st === 'aimY') { this.tapOnBeat(); this.back = 1.2 + this.ty * 1.35; this.set('swing'); }
+
+  // ---- aim: tap where you throw ----
+  // Screen point (CSS px) -> the point on the plane of the current act's targets: the wall
+  // (and the boss, just behind it) or, in act 2, the hanging cameras / drones. Only that plane
+  // is read: whatever stands in front of it (a cop and his shield, a cow) is never a target.
+  // The lob then flies to the point, and meets a shield or a cow on the way, or not.
+  // out.gz: where a tap below the wall meets the ground (a short shot), else null.
+  planeAt(cx, cy, out) {
+    const c = this.camera, z = this.act === 2 ? ZH : ZW;
+    const v = this._v3.set(cx / innerWidth * 2 - 1, 1 - cy / innerHeight * 2, 0.5).unproject(c).sub(c.position);
+    const t = (z - c.position.z) / v.z;
+    if (!(t > 0)) return null;
+    out.x = c.position.x + v.x * t; out.y = c.position.y + v.y * t; out.gz = null;
+    if (out.y < LOW && v.y < 0) { const tg = -c.position.y / v.y; out.gz = c.position.z + v.z * tg; out.gx = c.position.x + v.x * tg; }
+    return out;
   }
-  aim(x, y, ob = false) { // test hook: lock both meters, optionally both on the beat
-    if (this.st !== 'aimX' && this.st !== 'aimY') return;
-    this.taps = 0; this.lock(ob); this.lock(ob);
-    this.tx = x; this.ty = y; this.back = 1.2 + y * 1.35; this.set('swing');
+  canThrow() { return this.st === 'aim' && this.inFlight() < MAX_FLIGHT && this.ammo > 0; }
+  hover(cx, cy) { this.hoverS = [cx, cy]; }
+  // a tap on the play area (not on a flying item): throw toward it
+  tapAt(cx, cy) {
+    this.hoverS = [cx, cy]; this.retT = this.T;
+    if (!this.canThrow()) { if (this.st === 'aim') this.audio.tick2(); return false; }
+    const p = this.planeAt(cx, cy, this._tap);
+    return !!p && this.throwAt(p.x, p.y, undefined, p.gz, p.gx);
+  }
+  // Throw toward (x, y) on the act's plane. off: seconds off the beat (undefined = now, from the
+  // music clock). Within beatWindow the shot lands dead-on and feeds the streak; off the beat it
+  // drifts from the point in proportion to the timing error, in a direction drawn from the run's
+  // seeded stream (the same inputs give the same run). gz/gx: ground point of a short tap.
+  throwAt(x, y, off, gz = null, gx = x) {
+    if (!this.canThrow()) return false;
+    const R = this.R, e = Math.abs(off ?? this.audio.offBeat()), ob = this.lock(e <= R.beatWindow);
+    const k = ob ? 0 : cl((e - R.beatWindow) / (HALF_BEAT - R.beatWindow)), a = this.rngAim() * 6.283;
+    this.launch(x + Math.cos(a) * R.drift * k, y + Math.sin(a) * R.drift * k * 0.7, ob, gz, gx);
+    return true;
   }
 
   // a tap on a luxury item in flight destroys it; returns true when the tap was used
@@ -174,28 +208,33 @@ export class Game {
   }
   smash(it) {
     it.on = false; this.boss.itemPos(it, it.pos);
-    this.ammo += RULES.boss.swat; this.score += 150;
+    this.ammo += this.R.boss.swat; this.score += 150;
     this.burst(it.pos.x, it.pos.y, it.pos.z, false); this.audio.swat(); buzz(15);
-    this.hud.say(`DÉTRUIT ! +${RULES.boss.swat} ${this.theme.emoji}`, '', this.T, 1, 'good');
-    if (this.st === 'wait' && this.inFlight() < MAX_FLIGHT) this.set('aimX');
+    this.hud.say(`DÉTRUIT ! +${this.R.boss.swat} ${this.theme.emoji}`, '', this.T, 1, 'good');
+    if (this.st === 'wait') this.set('aim');
   }
 
-  launch() {
+  // a shot that will pass through (px, py) on the act's plane (b.x, b.y: where it meets the wall
+  // plane), bent sideways by the wind it meets on level 2
+  launch(px, py, ob, gz, gx) {
     this.ammo--; this.shots++;
-    const b = this.balls.find((x) => !x.on);
-    b.on = true; b.t = 0; b.x = this.tx; b.y = hitY(this.ty); b.short = this.ty < SHORT; b.over = this.ty > OVER;
-    b.land = 0.3 + 0.55 * cl(this.ty / SHORT); b.checked = false; b.ck2 = false; b.taps = this.taps; b.mult = this.level_();
+    const b = this.balls.find((x) => !x.on), y0 = 0.2, G = GRAV * TF * TF;
+    const u = this.act === 2 ? (ZH - Z0) / (ZW - Z0) : 1;
+    b.on = true; b.t = 0; b.wind = this.windAt(this.T);
+    b.short = py < LOW; b.land = b.short ? cl(((gz ?? ZW) - Z0) / (ZW - Z0), 0.15, 0.95) : 1;
+    b.x = (b.short ? gx : px) / (b.short ? b.land : u); b.y = (py - y0 + G * u * u) / u - G + y0;
+    b.over = b.y > WALL_TOP; b.checked = false; b.ck2 = false; b.ck3 = false; b.ob = ob; b.mult = this.level_();
     this.audio.hammer(); this.audio.swoosh(); this.shake = Math.max(this.shake, 0.12);
     this.stopT = Math.max(this.stopT, 0.06); buzz(12); this.launchT = this.T;
     this.fx.sparks.emit(0, this.ballY, Z0, 0, 3, 4, 0.3, 0.08, 0.04, [6, 5, 3, 1], [2, 1, 0.3, 0]);
     for (let i = 0; i < 8; i++) this.fx.sparks.emit(0, this.ballY, Z0, (Math.random() - 0.5) * 6, Math.random() * 5, 3 + Math.random() * 5, 0.25, 0.07, 0.03, [6, 5, 3, 1], [2, 1, 0.3, 0]);
-    this.set(this.ammo > 0 ? 'aimX' : 'wait');
+    if (this.ammo <= 0) this.set('wait');
   }
   ballPos(b, t, out) {
     const u = t / TF, y0 = 0.2;
-    if (b.short) { const k = Math.min(1, u / b.land); return out.set(b.x * k * b.land, y0 + 3.2 * b.land * 4 * k * (1 - k), lp(Z0, lp(Z0, ZW, b.land), k)); }
+    if (b.short) { const k = Math.min(1, u / b.land), f = k * b.land; return out.set(b.x * f + b.wind * f * f, y0 + 3.2 * b.land * 4 * k * (1 - k), lp(Z0, lp(Z0, ZW, b.land), k)); }
     const vy = (b.y - y0 + GRAV * TF * TF) / TF;
-    return out.set(b.x * u, y0 + vy * t - GRAV * t * t, lp(Z0, ZW, u));
+    return out.set(b.x * u + b.wind * u * u, y0 + vy * t - GRAV * t * t, lp(Z0, ZW, u));
   }
 
   copX(i) {
@@ -205,6 +244,8 @@ export class Game {
   }
   // a wall cop whose shield blocks shots (a block changes nothing for him)
   copReady(i) { return (this.act === 1 || this.act === 3) && i < this.copsOn && this.T - this.copEnter[i] > 1.2; }
+  // level 2: x of the crossing cows that can stand in a shot's way (acts 1 to 3), else []
+  cowXs(T = this.T) { const c = this.world.country; return c.lane && this.act < 4 ? c.lane.map((_, i) => c.laneX(i, T)[0]) : []; }
 
   boom(x, y, z, big) {
     this.burst(x, y, z, big);
@@ -218,26 +259,26 @@ export class Game {
   // ---- acts ----
   startHeli() {
     this.act = 2; this.refund(); this.combo = 0;
-    this.hp = Math.max(this.hp, RULES.heliAt - 5);
+    this.hp = Math.max(this.hp, this.R.heliAt * this.R.wallHp - 5);
     this.camHit.fill(-1); this.heli.start(this.T);
     this.set('heli');
-    this.hud.say('ALERTE ! SURVEILLANCE !', 'L’hélico descend 3 caméras', this.T, 2.6, 'blue');
+    this.hud.say('ALERTE ! SURVEILLANCE !', this.level === 2 ? '3 drones de surveillance arrivent' : 'L’hélico descend 3 caméras', this.T, 2.6, 'blue');
     this.audio.siren(2.4);
   }
   heliDone() {
-    this.act = 3; this.ammo += RULES.heliBonus; this.heli.leave(this.T + 1.6);
-    this.hud.say('BIEN JOUÉ ! FINIS LE MUR !', `+${RULES.heliBonus} ${this.theme.ammo}`, this.T, 2.4, 'good');
+    this.act = 3; const bonus = this.R.heliBonus + (this.level === 2 ? this.R.l2.heliBonus : 0); this.ammo += bonus; this.heli.leave(this.T + 1.6);
+    this.hud.say('BIEN JOUÉ ! FINIS LE MUR !', `+${bonus} ${this.theme.ammo}`, this.T, 2.4, 'good');
     if (this.wall.words.every((x) => x.hp <= 0)) this.startBreak();
   }
   startBreak() {
     this.act = 4; this.refund(); this.combo = 0;
-    this.hp = 0; this.score += 1000; this.ammo += RULES.breakBonus;
-    this.breakT = this.T; this.blasts.length = 0;
+    this.hp = 0; this.score += 1000; this.ammo += this.R.breakBonus;
+    this.breakT = this.T; this.blasts.length = 0; this.world.country.setLane(false); // the cows go back to their meadow
     this.set('break');
     this.hud.say('LE MUR EXPLOSE !', '', this.T, 2.4, 'big');
     this.timeScale = 0.22; this.slowLeft = 1.1;
     this.boom(0, 4.5, -0.8, true); this.white = 1; this.audio.setOpen(1);
-    this.boss.start(this.T + 0.4, this.rngSpot, this.rngItem, RULES.boss.hp);
+    this.boss.start(this.T + 0.4, this.rngSpot, this.rngItem, this.R.boss);
   }
   winGame() {
     this.score += this.ammo * 400 + 2000;
@@ -245,7 +286,7 @@ export class Game {
     for (const it of this.boss.items) it.on = false;
     this.boss.end(this.T); this.audio.stopCharge(); this.audio.setOpen(1);
     this.winT = this.T; this.set('win');
-    this.hud.say(this.theme.bossEnd, '', this.T, 3, 'big');
+    this.hud.say(this.bw(this.theme.bossEnd), '', this.T, 3, 'big');
     const bx = this.boss.x(this.T), bz = this.boss.z(this.T), love = this.theme.burst === 'love';
     this.timeScale = 0.3; this.slowLeft = 0.8;
     if (love) { this.burst(bx, 8, bz - 2, true); this.audio.pop(true); this.white = 0.45; }
@@ -265,14 +306,14 @@ export class Game {
   }
   // test hook: jump to an act (2 helicopter, 3 rest of the wall, 4 boss)
   jump(act) {
-    if (act >= 2 && this.act < 2) { this.hp = RULES.heliAt; this.startHeli(); }
+    if (act >= 2 && this.act < 2) { this.hp = this.R.heliAt * this.R.wallHp; this.startHeli(); }
     if (act === 2) return;
     if (this.act === 2) { this.camHit.fill(this.T - 9); this.heliDone(); this.heli.hide(); }
     if (act === 4 && this.act < 4) this.startBreak();
   }
 
   bossEvent(type, it) {
-    const T = this.T, B = RULES.boss;
+    const T = this.T, B = this.R.boss, V = this.boss.V;
     if (type === 'throw') this.audio.swoosh();
     else if (type === 'land') {
       this.ammo = Math.max(0, this.ammo - B.land); this.shake = Math.max(this.shake, 0.35); this.hurtT = T; buzz(40);
@@ -280,23 +321,23 @@ export class Game {
       this.hud.say(`AÏE ! −${B.land} ${this.theme.emoji}`, 'Touche les objets en vol', T, 1.1, 'bad');
     } else if (type === 'charge') {
       this.audio.charge(6); this.countdown = -1;
-      this.hud.say('SUPER ATTAQUE !', 'Touche une cible pour l’arrêter', T, 1.4, 'blue');
+      this.hud.say(`${V.superName} !`, 'Touche une cible pour l’arrêter', T, 1.4, 'blue');
     } else if (type === 'steal') {
       const n = Math.min(B.steal, this.ammo); this.ammo -= n; this.shake = Math.max(this.shake, 0.4); buzz([30, 30, 60]);
       const bx = this.boss.x(T), bz = this.boss.z(T);
       for (let i = 0; i < n * 5; i++) this.fx.hearts.emit(this.off[0] + 1.5, 1, Z0 - 1.5, bx * 0.5 + (Math.random() - 0.5) * 4, 8 + Math.random() * 4, (bz - Z0) * 0.6, 1.4, 0.5, 0.2, this.theme.burst === 'love' ? [1.6, 0.12, 0.3, 1] : [0.9, 1.1, 0.4, 1], [1, 0.4, 1.2, 0]);
-      this.hud.say(`IL T’ASPIRE ${n} ${n > 1 ? this.theme.ammo.toUpperCase() : this.theme.ammo1.toUpperCase()} !`, '', T, 1.8, 'bad');
+      this.hud.say(`${V.steal} ${n} ${n > 1 ? this.theme.ammo.toUpperCase() : this.theme.ammo1.toUpperCase()} !`, '', T, 1.8, 'bad');
     }
   }
 
   result(kind, p, b, w, crit) {
-    const R = RULES, B = R.boss, th = this.theme;
+    const R = this.R, B = R.boss, th = this.theme, V = this.boss.V;
     let msg = '', sub = '', dmg = 0, pts = 0, style = '', bossDmg = 0;
-    const mult = b.mult, taps = b.taps;
-    this.lastHitT = this.T;
+    const mult = b.mult, beat = b.ob ? R.onBeatDamage : 0;
+    this.lastHitT = this.T; this.lastP = [p.x, p.y, p.z]; // where the last shot ended (tests)
     if (kind === 'word') {
       this.combo++;
-      dmg = R.wordDamage + Math.min(R.comboMax, (this.combo - 1) * R.comboStep) + (crit ? R.critBonus : 0) + taps * R.onBeatDamage + (mult - 1) * R.streakDamage;
+      dmg = R.wordDamage + Math.min(R.comboMax, (this.combo - 1) * R.comboStep) + (crit ? R.critBonus : 0) + beat + (mult - 1) * R.streakDamage;
       this.stopT = Math.max(this.stopT, 0.09); buzz(30);
       pts = 500 * this.combo + (crit ? 250 : 0);
       w.hits++;
@@ -314,22 +355,28 @@ export class Game {
       msg = th.wallHit; sub = this.hint(p);
     } else if (kind === 'cam') {
       this.combo++; pts = 600;
-      msg = th.camHit; sub = `CAMÉRAS ${this.camHit.filter((t) => t >= 0).length}/3`; style = 'good';
+      msg = this.cw(th.camHit); sub = this.cw(`CAMÉRAS ${this.camHit.filter((t) => t >= 0).length}/3`); style = 'good';
     } else if (kind === 'spot') {
-      this.combo++; this.stopT = Math.max(this.stopT, 0.09); buzz(30);
-      bossDmg = B.spot + Math.min(B.comboMax, (this.combo - 1) * B.comboStep) + taps * R.onBeatDamage + (mult - 1) * R.streakDamage;
-      pts = 500 * Math.min(this.combo, 5);
-      msg = th.bossHit(SPOT_NAMES[w]); if (this.combo > 1) sub = `COMBO ×${this.combo}`;
+      // juice: hit-stop (game clock only, the music keeps going), a shove, a damage number
+      this.combo++; this.stopT = Math.max(this.stopT, 0.08); this.shake = Math.max(this.shake, 0.24); buzz(30);
+      bossDmg = Math.round(B.spot + Math.min(B.comboMax, (this.combo - 1) * B.comboStep) + beat + (mult - 1) * R.streakDamage + (crit ? B.crit : 0));
+      pts = 500 * Math.min(this.combo, 5) + (crit ? 250 : 0);
+      msg = crit ? th.crit : th.bossHit(V.names[w]); if (this.combo > 1) sub = `COMBO ×${this.combo}`;
+      this.hud.pop(p, crit ? `CRITIQUE −${bossDmg}` : `−${bossDmg}`, crit ? 'crit' : '', th.burst === 'love', this.T);
       if (this.boss.cancel()) { this.audio.stopCharge(); pts += B.cancel; msg = `ATTAQUE ANNULÉE ! +${B.cancel}`; style = 'big'; }
     } else if (kind === 'body') {
       bossDmg = B.body; pts = 100; msg = th.bossBody; sub = 'Vise les cibles qui brillent';
+      this.stopT = Math.max(this.stopT, 0.04); this.shake = Math.max(this.shake, 0.12);
+      this.hud.pop(p, `−${bossDmg}`, 'small', th.burst === 'love', this.T);
     } else if (kind === 'block') {
       this.combo = 0; this.blocks++; msg = 'BLOQUÉ !'; sub = 'Le bouclier arrête tout : vise plus haut, ou attends qu’il passe'; style = 'blue';
+    } else if (kind === 'cow') {
+      this.combo = 0; this.cowBlocks++; msg = 'MEUH !'; sub = 'La vache est sur le chemin : vise plus haut, ou attends qu’elle passe'; style = 'blue';
     } else {
       this.combo = 0;
-      if (kind === 'short') { msg = 'TROP COURT !'; sub = 'Monte un peu la jauge'; }
-      else if (kind === 'over') { msg = 'TROP FORT !'; sub = this.act === 4 ? 'Vise ses cibles' : 'La jauge en haut, c’est par-dessus le mur'; }
-      else if (kind === 'guard') { msg = 'D’ABORD LES CAMÉRAS !'; sub = 'Vise les caméras sur leurs câbles'; }
+      if (kind === 'short') { msg = 'TROP COURT !'; sub = 'Touche plus haut, sur le mur'; }
+      else if (kind === 'over') { msg = 'TROP HAUT !'; sub = this.act === 4 ? 'Vise ses cibles' : 'Là, c’est par-dessus le mur'; }
+      else if (kind === 'guard') { msg = this.cw('D’ABORD LES CAMÉRAS !'); sub = this.cw('Touche les caméras pour lancer dessus'); }
       else { msg = 'À CÔTÉ !'; sub = p.x > (this.act === 4 ? this.boss.x(this.T) : 0) ? 'Un peu à droite !' : 'Un peu à gauche !'; }
     }
     // love mode: an impact on the wall near a patrolling cop warms him up for a moment (cosmetic)
@@ -337,21 +384,34 @@ export class Game {
     pts = Math.round(pts * mult);
     if (mult > 1 && pts) sub = (sub ? sub + ' · ' : '') + `SÉRIE ×${mult}`;
     this.hp -= dmg; this.score += pts;
-    if (bossDmg) { this.boss.hp -= bossDmg; this.boss.flash = this.T; }
+    if (bossDmg) { this.boss.hp -= bossDmg; this.boss.hit(bossDmg, this.T); }
     if (this.act === 4 && this.boss.hp <= 0) { this.boss.hp = 0; this.winGame(); return; }
+    if (this.act === 4 && this.phaseUp()) return;
     const allDown = this.wall.words.every((x) => x.hp <= 0);
     if (this.act === 3 && (this.hp <= 0 || allDown)) { this.startBreak(); return; }
-    if (this.act === 1 && (this.hp <= RULES.heliAt || allDown)) { this.startHeli(); return; }
+    if (this.act === 1 && (this.hp <= R.heliAt * R.wallHp || allDown)) { this.startHeli(); return; }
     this.hud.say(msg, sub, this.T, kind === 'word' || kind === 'spot' ? 1.6 : kind === 'block' ? 1.2 : 2.1, style || (kind === 'word' || kind === 'spot' || kind === 'cam' ? 'good' : kind === 'wall' || kind === 'body' ? '' : 'bad'));
     if (kind === 'cam' && this.camHit.every((t) => t >= 0)) { this.heliDone(); return; }
     // cops join at 3/4 and 1/3 of the wall: siren + silhouettes ~1 s before shields count
-    const want = RULES.copsAt.filter((h) => this.hp <= h).length;
+    const want = R.copsAt.filter((h) => this.hp <= h * R.wallHp).length;
     if ((this.act === 1 || this.act === 3) && want > this.copsOn) {
       this.copEnter[this.copsOn] = this.T + 0.6; this.copsOn = want;
       this.audio.siren(2);
       this.copMsgT = this.T + 0.65;
     }
   }
+  // the boss crossed a phase threshold: he loses one object for good, staggers back, cash spills
+  phaseUp() {
+    const T = this.T, k = this.boss.nextPhase(T);
+    if (k < 0) return false;
+    const bx = this.boss.x(T), bz = this.boss.z(T) - 1.6, [sx, sy] = this.boss.V.spots[k], c = this.boss.V.bits[k];
+    this.stopT = Math.max(this.stopT, 0.16); this.shake = Math.max(this.shake, 0.55); this.flashK = 1.6; this.flashPos.set(bx + sx, sy, bz - 1); buzz([40, 30, 80]);
+    this.burst(bx + sx, sy, bz, false); this.audio.boom(true);
+    for (let i = 0; i < 26; i++) this.fx.debris.emit(bx + sx, sy, bz, (Math.random() - 0.5) * 10, 3 + Math.random() * 7, -1 - Math.random() * 5, 0.2 + Math.random() * 0.15, i < 10 ? c[i & 1] : FORTUNE[i % FORTUNE.length]);
+    this.hud.say(`PHASE ${this.boss.phase + 1} !`, `Il perd ${this.boss.V.lost[k].toLowerCase()} pour de bon`, T, 2.2, 'big');
+    return true;
+  }
+
   // where to aim next, after a wall hit next to a word
   hint(p) {
     const w = this.wall.nearestWord(p.x, p.y);
@@ -360,20 +420,7 @@ export class Game {
     return p.x < -w.w / 2 ? 'Un peu à gauche !' : 'Un peu à droite !';
   }
 
-  // the meter's targets for the current act -> this.tg (g = meter height, hp > 0 = live)
-  targets() {
-    const tg = this.tg, T = this.T;
-    if (this.act === 2) {
-      for (let i = 0; i < 3; i++) { const p = this.heli.camAt(i, T); tg[i].g = cl(gForY(p.y)); tg[i].hp = this.camHit[i] < 0 && this.heli.ready(i, T) ? 1 : 0; }
-      return tg;
-    }
-    if (this.act === 4) {
-      for (let i = 0; i < 2; i++) { this.boss.spot(i, T, this._v3); tg[i].g = cl(gForY(this._v3.y)); tg[i].hp = this.boss.on ? 1 : 0; }
-      tg[2].hp = 0;
-      return tg;
-    }
-    return this.wall.words;
-  }
+  camLive(i) { return this.camHit[i] < 0 && this.heli.ready(i, this.T); }
 
   // ---- per frame ----
   update(dtReal) {
@@ -395,38 +442,32 @@ export class Game {
     this.fx.update(dt);
     if (this.level === 1 && Math.random() < 0.6) this.fx.fire.emit(8.4 + (Math.random() - 0.5) * 0.6, 1.4, -7 + (Math.random() - 0.5) * 0.6, 0, 1.5 + Math.random(), 0, 0.5 + Math.random() * 0.4, 0.5, 0.9, FIRE_A, FIRE_B, 1);
     const st = this.st, playing = st !== 'start';
+    this.wind = this.windAt(T); this.world.country.wind = this.wind;
     if (this.copMsgT && T > this.copMsgT) { this.copMsgT = 0; if (AIMING.has(st)) this.hud.say('LES FLICS ARRIVENT !', 'Leurs boucliers bloquent les tirs bas', T, 2, 'blue'); }
     // ambience: animals in the countryside, rotor noise while the helicopter is around
     if (this.level === 2 && playing && T > this.nextSnd) { if (Math.random() < 0.4) this.audio.moo(); else this.audio.cluck(); this.nextSnd = T + 3 + Math.random() * 5; }
     if (this.heli.on && playing && st !== 'lose' && T - this.heli.tOut < 3 && T > this.chopT) { this.chopT = T + 0.12; this.audio.chop(); }
-    // hammer: aim pose, blended from the follow-through of the last swing
     if (AIMING.has(st) || st === 'heli' || st === 'break') {
-      const aimPhi = st === 'aimY' ? -0.3 - this.ty * 1.9 : st === 'aimX' ? -0.32 + Math.sin(T * 2.4) * 0.07 : -0.32;
+      // aim pose, then the follow-through of the last throw
+      const aimPhi = st === 'aim' ? -0.32 + Math.sin(T * 2.4) * 0.07 : -0.32;
       const f = T - this.launchT;
-      if (st !== 'swing') this.phi = f < 0.8 ? lp(2.35 * Math.sin(cl(f / 0.42) * Math.PI / 2), aimPhi, sm(0.3, 0.8, f)) : lp(this.phi, aimPhi, 1 - Math.exp(-14 * dt));
+      this.phi = f < 0.8 ? lp(2.35 * Math.sin(cl(f / 0.42) * Math.PI / 2), aimPhi, sm(0.3, 0.8, f)) : lp(this.phi, aimPhi, 1 - Math.exp(-14 * dt));
     }
     if (this.act === 4 && AIMING.has(st)) {
       this.target.set(this.off[0] + 1, 0, Z0);
       this.boss.tick(dt, T, this.target, (type, it) => this.bossEvent(type, it));
       // super attack countdown, once per second
-      if (this.boss.suck >= 0) { const n = Math.ceil(6 - this.boss.suck); if (n !== this.countdown && this.boss.suck > 1.4) { this.countdown = n; this.hud.say(`SUPER ATTAQUE DANS ${n}…`, 'Touche une cible pour l’arrêter', T, 1.05, 'blue'); } }
+      if (this.boss.suck >= 0) { const n = Math.ceil(6 - this.boss.suck); if (n !== this.countdown && this.boss.suck > 1.4) { this.countdown = n; this.hud.say(`${this.boss.V.superName} DANS ${n}…`, 'Touche une cible pour l’arrêter', T, 1.05, 'blue'); } }
       if (this.boss.suck >= 0 && Math.random() < 0.5) { const bx = this.boss.x(T), bz = this.boss.z(T); this.fx.rings.emit(bx, 12.6, bz - 1.4, 0, 0, 0, 0.35, 5, 0.6, [1.4, 0.4, 2.4, 0.6], [2.4, 1.6, 0.4, 1]); }
     }
-    if (st === 'aimX') this.tx = AMP * Math.cos(Math.PI * beat / this.halfBeats() + 1.1);
-    else if (st === 'aimY') this.ty = tri((beat - this.y0Beat) / this.halfBeats());
-    else if (st === 'swing') {
-      // at the top of the backswing, wait for a free slot in the air
-      if (e >= 0.28 && this.inFlight() >= MAX_FLIGHT) { this.ts = T - 0.28; this.phi = -this.back; }
-      else if (e < 0.28) this.phi = -0.3 - (this.back - 0.3) * sm(0, 0.2, e);
-      else { const k = cl((e - 0.28) / 0.16); this.phi = lp(-this.back, 0, k * k); if (k >= 1) this.launch(); }
-    } else if (st === 'wait') {
+    if (st === 'wait') {
       // out of ammo: the last shots land, then the cops win (a swatted item or a bonus saves the run)
-      if (this.ammo > 0) this.set('aimX');
+      if (this.ammo > 0) this.set('aim');
       else if (this.inFlight() === 0 && T - Math.max(this.ts, this.lastHitT) > 1.2) this.lose();
     } else if (st === 'heli') {
-      if (e > 3.8) { this.set('aimX'); this.hud.say(this.theme.camGo, 'Elles filment tout', T, 2.4, 'blue'); }
+      if (e > 3.8) { this.set('aim'); this.hud.say(this.cw(this.theme.camGo), this.cw('Elles filment tout'), T, 2.4, 'blue'); }
     } else if (st === 'break') {
-      if (e > 5.6) { this.set('aimX'); this.hud.say('LE PATRON ! VISE SON LUXE !', `+${RULES.breakBonus} ${this.theme.ammo} · touche ses objets en vol`, T, 2.8, 'big'); }
+      if (e > 5.6) { this.set('aim'); this.hud.say(`${this.boss.V.name} ! VISE SON LUXE !`, `+${this.R.breakBonus} ${this.theme.ammo} · touche ses objets en vol`, T, 2.8, 'big'); }
     } else if ((st === 'win' || st === 'lose') && !this.shown && e > (st === 'win' ? 5 : 4.6)) {
       this.shown = true;
       let best = 0;
@@ -435,15 +476,14 @@ export class Game {
       this.onEnd?.(st === 'win');
     }
     // ammo gone between shots (an item landed, the super attack)
-    if ((this.st === 'aimX' || this.st === 'aimY') && this.ammo <= 0) this.set('wait');
+    if (this.st === 'aim' && this.ammo <= 0) this.set('wait');
     for (const b of this.balls) if (b.on) this.fly(b, dt);
     // HUD
     const ncam = this.act === 2 ? this.camHit.filter((t) => t >= 0).length : 0;
-    const label = this.act === 2 ? `CAMÉRAS ${ncam}/3` : this.act === 4 ? 'LE PATRON' : 'LE MUR';
-    const bar = this.act === 2 ? 1 - ncam / 3 : this.act === 4 ? this.boss.hp / RULES.boss.hp : this.hp / RULES.wallHp;
-    const tg = this.targets();
+    const label = this.act === 2 ? this.cw(`CAMÉRAS ${ncam}/3`) : this.act === 4 ? `${this.boss.V.name} · PHASE ${Math.min(3, (this.boss.phase || 0) + 1)}/3` : 'LE MUR';
+    const bar = this.act === 2 ? 1 - ncam / 3 : this.act === 4 ? this.boss.hp / this.boss.max : this.hp / this.R.wallHp;
     this.hud.stats(this.ammo, bar, label, this.score, this.act === 1 || this.act === 3 ? this.wall.words : null);
-    this.hud.setMeter(this.st === 'aimY', this.ty, tg);
+    this.hud.wind(this.level === 2 && playing && this.act < 4 && AIMING.has(st) ? this.wind / this.windP.a : null);
     this.hud.setTip(this.tipText());
   }
 
@@ -451,6 +491,16 @@ export class Game {
   fly(b, dt) {
     b.t += dt;
     const T = this.T, end = b.short ? TF * b.land : b.over ? TF * 1.5 : TF, pt = this.ballPos(b, Math.min(b.t, end), this._v);
+    // level 2: a crossing cow stops a low shot (the shot is spent; the cow moos, nothing happens to her)
+    if (!b.ck3 && !b.short && pt.z >= ZLANE) {
+      b.ck3 = true;
+      const q = this.ballPos(b, TF * (ZLANE - Z0) / (ZW - Z0), this._v2), xs = this.cowXs();
+      for (const x of xs) if (Math.abs(q.x - x) < COW_HW && q.y < COW_H) {
+        b.on = false; this.blocked(q.x, q.y, ZLANE - 0.3); this.audio.moo(); this.audio.thud();
+        this.result('cow', q, b);
+        return;
+      }
+    }
     if (!b.checked && !b.short && pt.z >= ZC) {
       b.checked = true;
       const q = this.ballPos(b, TF * (ZC - Z0) / (ZW - Z0), this._v2);
@@ -464,9 +514,9 @@ export class Game {
       b.ck2 = true;
       const q = this.ballPos(b, TF * (ZH - Z0) / (ZW - Z0), this._v2);
       for (let i = 0; i < 3; i++) {
-        if (this.camHit[i] >= 0 || !this.heli.ready(i, T)) continue;
+        if (!this.camLive(i)) continue;
         const c = this.heli.camAt(i, T);
-        if (Math.abs(q.x - c.x) < CAM_W && Math.abs(q.y - c.y) < CAM_H) {
+        if (Math.abs(q.x - c.x) < this.heli.hw && Math.abs(q.y - c.y) < this.heli.hh) {
           b.on = false; this.camHit[i] = T; this.camY[i] = c.y; this.camX[i] = c.x;
           this.boom(q.x, q.y, ZH - 0.4, false); this.result('cam', q, b);
           return;
@@ -480,30 +530,36 @@ export class Game {
     else if (Math.abs(pt.x) > 12.2) { this.fx.puff(pt.x, pt.y, pt.z); this.audio.thud(); this.result('wide', pt, b); }
     else if (this.act === 2) { this.boom(pt.x, pt.y, ZW, false); this.result('guard', pt, b); }
     else if (this.act === 4) {
-      const k = this.boss.spotAt(pt.x, pt.y, T), bz = this.boss.z(T) - 1.3;
-      if (k >= 0) {
-        // the object breaks into bits of its own colours, the spot moves to another object
-        const o = this.boss.smash(k, T), c = SPOT_BITS[o];
+      const hit = this.boss.spotAt(pt.x, pt.y, T), bz = this.boss.z(T) - 1.3;
+      if (hit) {
+        // the object breaks into bits of its own colours, the spot moves to another object;
+        // dead centre (critRadius) is a CRITIQUE
+        const o = this.boss.smash(hit[0], T), c = this.boss.V.bits[o];
         this.boom(pt.x, pt.y, bz, false);
         for (let i = 0; i < 14; i++) this.fx.debris.emit(pt.x, pt.y, bz, (Math.random() - 0.5) * 9, 2 + Math.random() * 6, -1 - Math.random() * 4, 0.2 + Math.random() * 0.15, c[i & 1]);
-        this.result('spot', pt, b, o);
+        this.result('spot', pt, b, o, hit[1] < this.R.boss.critRadius);
       }
       else if (this.boss.bodyAt(pt.x, pt.y, T)) { this.boom(pt.x, pt.y, bz, false); this.result('body', pt, b); }
       else { this.fx.puff(pt.x, pt.y, pt.z); this.audio.thud(); this.result('wide', pt, b); }
     } else {
       this.boom(pt.x, pt.y, ZW, false);
       const w = this.wall.wordAt(pt.x, pt.y);
-      if (w) { const crit = Math.hypot(pt.x - this.wall.markerX(w, T, this.hp <= RULES.swayAt), pt.y - w.y) < RULES.critRadius; this.result('word', pt, b, w, crit); }
+      if (w) { const crit = Math.hypot(pt.x - this.wall.markerX(w, T, this.swaying()), pt.y - w.y) < this.R.critRadius; this.result('word', pt, b, w, crit); }
       else this.result('wall', pt, b);
     }
   }
 
+  swaying() { return this.hp <= this.R.swayAt * this.R.wallHp; }
+
   tipText() {
-    const st = this.st, n = this.shots;
-    if (this.act === 4 && (st === 'aimX' || st === 'aimY') && this.boss.items.some((it) => it.on)) return 'Touche les objets en vol : +2';
-    if (this.act === 2 && (st === 'aimX' || st === 'aimY')) return 'Vise les caméras';
-    if (st === 'aimX') return n === 0 ? 'Touche quand le laser passe sur un MOT' : n === 1 ? 'Vise le rond jaune : coup CRITIQUE' : 'Touche : DIRECTION';
-    if (st === 'aimY') return n === 0 ? 'Touche quand le viseur est sur un mot : BOUM' : n === 1 ? 'Touche pile sur le temps : la SÉRIE monte' : 'Touche : HAUTEUR et frappe';
+    if (this.st !== 'aim') return '';
+    const n = this.shots;
+    if (this.act === 4) return this.boss.items.some((it) => it.on) ? 'Touche les objets en vol : +2' : this.T - this.breakT < 14 ? 'Touche ses objets qui brillent' : '';
+    if (this.act === 2) return this.cw('Touche une caméra pour lancer dessus');
+    if (n === 0) return 'Touche un MOT pour lancer dessus';
+    if (n === 1) return 'Lance pile sur le temps : ça part droit';
+    if (n === 2) return 'Hors du temps, le tir dévie';
+    if (n === 3) return this.level === 2 ? 'Le vent pousse tes tirs : vise à côté' : 'Vise le rond jaune : coup CRITIQUE';
     return '';
   }
 
@@ -559,7 +615,7 @@ export class Game {
     this.camera.lookAt(this.camAt);
     // avatar
     const a = st === 'win' ? T - this.winT : st === 'lose' ? T - this.loseT : T - this.ts;
-    const p = pose(st === 'heli' || st === 'break' ? 'aimX' : st, a, T, this.phi, this.off);
+    const p = pose(st === 'heli' || st === 'break' ? 'aim' : st, a, T, this.phi, this.off);
     if (T - this.launchT < 0.5) p.mouth = 0.8;
     if (st === 'lose' && this.theme.burst === 'love') { p.angry = 0; p.mouth = 0.5; p.lean = 0; p.hP = 0.1; }
     const hu = T - this.hurtT; if (hu < 0.55) { const w = Math.sin(hu / 0.55 * Math.PI); p.lean -= 0.35 * w; p.hP -= 0.3 * w; p.mouth = 0.6 * w; }
@@ -587,7 +643,7 @@ export class Game {
     // wall + markers + aim
     const broken = this.act === 4, boom = broken ? Math.min(T - this.breakT, 3.2) : 0;
     if (!broken || !this.wallDone) { this.wall.layout(T, broken, boom); this.wallDone = boom >= 3.2; } // the rubble is static once settled
-    const dmg = 1 - Math.max(0, this.hp) / 100;
+    const dmg = 1 - Math.max(0, this.hp) / this.R.wallHp;
     const glow = broken ? 3 * (1 - sm(1.2, 3, boom)) : 0.8 + dmg * 0.7;
     // night: warm light through the holes; day (level 2): the sky, dim, so bloom does not turn it into orange haze
     if (this.level === 2) this.wall.glowColor.setRGB(0.42, 0.58, 0.74); else this.wall.glowColor.setRGB(1.25 * glow, 0.62 * glow, 0.16 * glow);
@@ -598,20 +654,26 @@ export class Game {
     const showMarks = AIMING.has(st);
     const big = this.aspect < 1 ? 2.45 : 2.1, pulse = this.beatPulse || 0;
     if (showMarks) {
-      if (this.act === 2) { for (let i = 0; i < 3; i++) if (this.tg[i].hp > 0) { const c = this.heli.pos[i]; M.add(c.x, c.y, ZH + 0.7, big, 0, 1, pulse); } } // behind the camera: the ring frames it
+      if (this.act === 2) { for (let i = 0; i < 3; i++) if (this.camLive(i)) { const c = this.heli.camAt(i, T); M.add(c.x, c.y, ZH + 0.7, big, 0, 1, pulse); } } // behind the camera: the ring frames it
       else if (this.act === 4) { for (let i = 0; i < 2; i++) { this.boss.spot(i, T, this._v3); M.add(this._v3.x, this._v3.y, this._v3.z, big, 0, 1, pulse + (this.boss.suck >= 0 ? 0.6 + 0.6 * Math.sin(T * 14) : 0)); } }
-      else for (const w of this.wall.words) if (w.hp > 0) M.add(this.wall.markerX(w, T, this.hp <= RULES.swayAt), w.y, -0.62, big, 0, 1, pulse);
+      else for (const w of this.wall.words) if (w.hp > 0) M.add(this.wall.markerX(w, T, this.swaying()), w.y, -0.62, big, 0, 1, pulse);
     }
+    // reticle where the pointer is (desktop) or where the last tap was (touch): a cross on the
+    // act's plane, the arc the shot will take, and a ring showing how far a throw right now
+    // would drift. On the beat the ring closes onto the cross; it opens between beats.
     let nd = 0;
-    if (st === 'aimX' || st === 'aimY') {
-      const y = st === 'aimX' ? 7.2 : hitY(this.ty), short = st === 'aimY' && this.ty < SHORT;
-      if (st === 'aimX') M.add(this.tx, 7.4, -0.66, 0.16, 2, 0.9, 0, 15);
-      if (!short && y < 15) M.add(this.tx, y, -0.7, 1.5, 1, 1, this.beatFlash || 0);
-      const b = this._aimBall || (this._aimBall = { x: 0, y: 0, short: false, land: 0, over: false });
-      b.x = this.tx; b.y = st === 'aimX' ? 7.2 : y; b.short = short; b.land = 0.3 + 0.55 * cl(this.ty / SHORT);
+    const P = st === 'aim' && this.hoverS ? this.planeAt(this.hoverS[0], this.hoverS[1], this._ret) : null;
+    if (P && P.y >= LOW && P.y < WALL_TOP + 2) {
+      const R = this.R, z = (this.act === 2 ? ZH : ZW) - 0.3, e = Math.abs(this.audio.offBeat());
+      const k = e <= R.beatWindow ? 0 : cl((e - R.beatWindow) / (HALF_BEAT - R.beatWindow)), on = k === 0;
+      const a = this.canThrow() ? 1 : 0.35;
+      M.add(P.x, P.y, z, on ? 1.5 : 1.25, 1, a, on ? 1 : 0);
+      M.add(P.x, P.y, z - 0.02, (0.6 + R.drift * k) * 2 / 0.9, 2, a * (on ? 1 : 0.75), on ? 1 : 0, (0.6 + R.drift * k * 0.7) * 2 / 0.9);
+      const b = this._aimBall || (this._aimBall = { x: 0, y: 0, short: false, land: 1, wind: 0 }), u = this.act === 2 ? (ZH - Z0) / (ZW - Z0) : 1, G = GRAV * TF * TF;
+      b.x = P.x / u; b.y = (P.y - 0.2 + G * u * u) / u - G + 0.2;
       for (let i = 1; i < 12; i++) {
-        const kk = i / 13; this.ballPos(b, (short ? b.land : 1) * TF * kk * (short ? 1 : 0.6), this._v);
-        const sc = 0.07 + 0.02 * Math.sin(T * 8 - i);
+        this.ballPos(b, TF * u * (i / 13) * 0.7, this._v);
+        const sc = (0.07 + 0.02 * Math.sin(T * 8 - i)) * a;
         this._m.makeScale(sc, sc, sc).setPosition(this._v); this.dots.setMatrixAt(nd++, this._m);
       }
     }
@@ -636,6 +698,7 @@ export class Game {
     g.uPulse.value = this.beatPulse || 0;
     g.uFlash.value.setRGB(0.06, 0.04, 0.02).multiplyScalar(Math.min(1.5, this.flashK));
     this.post.render(dtReal);
+    this.hud.tickPops(T, (p) => toScreen(this.camera, p, this._v3));
   }
 
   // love-mode contagion from an impact at wall x: hearts over the nearby cops, a smile, the shield

@@ -291,9 +291,11 @@ class Markers {
             vec3 cy = vec3(.2, 1., 1.15) * 1.5;
             col = mix(vec3(.0, .02, .03), cy, clamp(ring + cross, 0., 1.));
             a = clamp(ink, 0., 1.) * .95;
-          } else { // laser line (stretched quad)
-            float k = exp(-vUv.x * vUv.x * 18.);
-            col = vec3(.2, 1., 1.15) * 3. * k; a = k * .8;
+          } else { // spread ring: where an off-beat throw may land (thin, dashed)
+            float ring = smoothstep(.05, 0., abs(r - .9) - .025) * step(.25, fract(atan(vUv.y, vUv.x) * 3.8197));
+            float ink = smoothstep(.05, 0., abs(r - .9) - .06);
+            col = mix(vec3(.0, .02, .03), vec3(.2, 1., 1.15) * (1.2 + vPulse), ring);
+            a = max(ink * .6, ring);
           }
           if (a < .01) discard;
           gl_FragColor = vec4(col, a * vAlpha);
