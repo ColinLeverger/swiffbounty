@@ -1,10 +1,10 @@
 // Post chain: scene -> toon outline (depth edges) -> bloom -> grade/vignette/whiteout -> output.
 import * as THREE from 'three';
-import { EffectComposer } from '../assets/js/vendor/three/addons/postprocessing/EffectComposer.js';
-import { Pass, FullScreenQuad } from '../assets/js/vendor/three/addons/postprocessing/Pass.js';
-import { ShaderPass } from '../assets/js/vendor/three/addons/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from '../assets/js/vendor/three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from '../assets/js/vendor/three/addons/postprocessing/OutputPass.js';
+import { EffectComposer } from '../../assets/js/vendor/three/addons/postprocessing/EffectComposer.js';
+import { Pass, FullScreenQuad } from '../../assets/js/vendor/three/addons/postprocessing/Pass.js';
+import { ShaderPass } from '../../assets/js/vendor/three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from '../../assets/js/vendor/three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from '../../assets/js/vendor/three/addons/postprocessing/OutputPass.js';
 
 class OutlineScenePass extends Pass {
   constructor(scene, camera) {

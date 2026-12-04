@@ -1,5 +1,5 @@
 // Boot: feature check, asset download with real progress, then the game.
-import { ASSETS, PRESAVE_URL, SITE_URL } from './config.js';
+import { ASSETS, DEMO, PRESAVE_URL, SITE_URL } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -9,7 +9,8 @@ function poster(reason) {
   $('poster').hidden = false;
   $('start').hidden = true;
 }
-for (const a of document.querySelectorAll('a.presave')) a.href = PRESAVE_URL;
+for (const a of document.querySelectorAll('a.presave')) { if (PRESAVE_URL) a.href = PRESAVE_URL; else a.hidden = true; }
+if (DEMO) $('demo').hidden = false;
 for (const a of document.querySelectorAll('a.site')) a.href = SITE_URL;
 
 function supported() {

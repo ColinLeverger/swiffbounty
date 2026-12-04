@@ -2,19 +2,17 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Police Won't Stop Me · le jeu · Swiff Bounty</title>
 <meta name="description" content="Police Won't Stop Me : le mini-jeu de Swiff Bounty. Une masse, 12 grenades, un mur à faire tomber, en rythme.">
-<meta property="og:title" content="Police Won't Stop Me · le jeu">
-<meta property="og:description" content="Une masse, 12 grenades, un mur à faire tomber. Swiff Bounty.">
-<meta property="og:type" content="website">
 <meta name="theme-color" content="#0b0a14">
-<link rel="icon" type="image/png" href="../assets/img/logos/logo-mark.png">
+<link rel="icon" type="image/png" href="../../assets/img/logos/logo-mark.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-<script type="importmap">{ "imports": { "three": "../assets/js/vendor/three/three.module.min.js" } }</script>
-<link rel="modulepreload" href="../assets/js/vendor/three/three.module.min.js">
+<script type="importmap">{ "imports": { "three": "../../assets/js/vendor/three/three.module.min.js" } }</script>
+<link rel="modulepreload" href="../../assets/js/vendor/three/three.module.min.js">
 <style>
 :root { --red: #f04a23; --yellow: #f9e93b; --gold: #ffc50a; --green: #6a8435; --ink: #0b0a14;
   --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); }
@@ -67,7 +65,8 @@ body.fallback #mute { display: none; }
 /* screens */
 .screen { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center;
   padding: calc(20px + var(--st)) calc(18px + var(--sr)) calc(20px + var(--sb)) calc(18px + var(--sl)); background: radial-gradient(ellipse at 50% 40%, rgba(11,10,20,.25), rgba(11,10,20,.88) 75%); overflow: auto; }
-.screen[hidden] { display: none; }
+.screen[hidden], [hidden] { display: none !important; }
+#demo { position: fixed; top: calc(var(--st) + 4px); left: 50%; transform: translateX(-50%) translateY(56px); z-index: 30; font: 700 11px Inter, sans-serif; letter-spacing: .08em; color: #0b0a14; background: var(--gold); padding: 3px 8px; border-radius: 99px; pointer-events: none; }
 .screen .logo { width: min(64vw, 32vh, 320px); filter: drop-shadow(0 6px 12px rgba(0,0,0,.6)); }
 .screen h1 { margin: 0; font-size: clamp(30px, 8.5vmin, 66px); line-height: 1; color: var(--gold); }
 .stripes { width: min(72vw, 340px); height: 15px; background: linear-gradient(var(--red) 0 33.3%, var(--yellow) 33.3% 66.6%, var(--green) 66.6%); border-radius: 2px; }
@@ -95,6 +94,7 @@ a { color: var(--yellow); }
 </style>
 </head>
 <body>
+<div id="demo" hidden>DÉMO · SON PROVISOIRE</div>
 <div id="v"><canvas id="c" aria-label="Jeu Police Won't Stop Me"></canvas></div>
 
 <div class="h" id="top" aria-live="polite">
@@ -121,7 +121,7 @@ a { color: var(--yellow); }
   <p><b>1<sup>er</sup> toucher</b> : la direction. <b>2<sup>e</sup></b> : la hauteur, et ça part. Tape sur le temps pour un <b>ON BEAT</b>.</p>
   <div id="load"><div id="loadbar"></div></div><div id="loadpct">0 %</div>
   <button class="btn" id="go" type="button" disabled>Chargement…</button>
-  <a class="site small" href="../">← Retour au site</a>
+  <a class="site small" href="../../">← Retour au site</a>
 </section>
 
 <section class="screen" id="end" hidden>
@@ -138,7 +138,7 @@ a { color: var(--yellow); }
   </div>
   <div class="row">
     <button class="btn ghost" id="again" type="button">Rejouer</button>
-    <a class="btn ghost site" href="../">Retour au site</a>
+    <a class="btn ghost site" href="../../">Retour au site</a>
   </div>
 </section>
 
@@ -148,10 +148,10 @@ a { color: var(--yellow); }
   <div class="stripes"></div>
   <p>Le jeu demande un navigateur récent (WebGL 2). Le son, lui, arrive bientôt partout.</p>
   <a class="btn red presave" href="#" target="_blank" rel="noopener">Pré-enregistrer</a>
-  <a class="site" href="../">Découvrir Swiff Bounty</a>
+  <a class="site" href="../../">Découvrir Swiff Bounty</a>
 </section>
 
-<noscript><p style="position:fixed;inset:auto 0 20px;text-align:center">Ce jeu a besoin de JavaScript. <a href="../">Retour au site</a></p></noscript>
+<noscript><p style="position:fixed;inset:auto 0 20px;text-align:center">Ce jeu a besoin de JavaScript. <a href="../../">Retour au site</a></p></noscript>
 <script>
   // browsers without ES modules / import maps never run boot.js: show the poster
   window.__boot = setTimeout(function () { if (!window.__booted) { document.getElementById('poster').hidden = false; document.getElementById('start').hidden = true; } }, 15000);

@@ -1,23 +1,30 @@
 // Police Won't Stop Me: game configuration. Edit values here, not in the code.
 
-// TODO(pre-save): replace with the real pre-save link of the release once it exists.
-export const PRESAVE_URL = 'https://example.com/PRESAVE-URL-A-REMPLACER';
+// DEMO build: unlisted, noindex, placeholder music. Release-day checklist in GAMES.md.
+export const DEMO = true;
+
+// Pre-save link of the release. Empty = the pre-save buttons are hidden (demo).
+export const PRESAVE_URL = '';
 
 export const TITLE = "Police Won't Stop Me";
-export const SITE_URL = '../';
-export const SHARE_URL = 'https://swiffbounty.com/jeu/'; // where the game will live once linked from the site
+export const SITE_URL = '../../';
+// Shared link = this page's own URL, so the demo shares the demo and the release shares the release.
+export const SHARE_URL = new URL('./', location.href).href;
 
 export const ASSETS = {
-  music: '../assets/audio/police-wont-stop-me.mp3',
+  // PLACEHOLDER: an already-published site track. The release track is never committed before release day.
+  music: '../../assets/audio/run-the-track.mp3',
   avatar: 'assets/avatar.bin.gz',
   logo: 'assets/logo.png',
 };
 
-// Beat grid of the track, measured once offline with tools/beat-detect.py
-// (spectral-flux onsets + autocorrelation, refined on an exact comb, then
-// the sample attack): 138.00 BPM, first beat at 0.487 s.
-export const BPM = 138;
-export const BEAT_OFFSET = 0.487;
+// Beat grid of the music, measured once offline with tools/beat-detect.py
+// (spectral-flux onsets + autocorrelation, refined on an exact comb, then the
+// sample attack). Placeholder run-the-track.mp3: 94.67 BPM (comb sweep
+// 93.5-96.5 in 0.01 steps peaks at 94.67, 5.0x mean onset), first beat 0.406 s.
+// Release track police-wont-stop-me.mp3 (kept out of git): 138.00 BPM, 0.487 s.
+export const BPM = 94.67;
+export const BEAT_OFFSET = 0.406;
 export const BEAT_WINDOW = 0.11; // seconds either side of a beat that count as ON BEAT
 
 export const PALETTE = {

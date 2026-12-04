@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Headless smoke test of docs/jeu/: serves docs/ locally, drives the game with
+// Headless smoke test of one game under docs/ (GAME=jeux/<folder>, default the
+// current demo): serves docs/ locally, drives the game with
 // window.test through a won and a lost round on desktop and phone viewports,
 // asserts no console error and the draw-call budget, writes screenshots.
 //
@@ -51,7 +52,8 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(f).pipe(res);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const URL_ = `http://127.0.0.1:${server.address().port}/jeu/`;
+const GAME = (process.env.GAME || 'jeux/demo-e56bf18937e2').replace(/^\/+|\/+$/g, '');
+const URL_ = `http://127.0.0.1:${server.address().port}/${GAME}/`;
 fs.mkdirSync(OUT, { recursive: true });
 
 const fails = [];
