@@ -29,10 +29,10 @@ export const PALETTE = {
 
 // Gameplay (ported from V1, tuned for words-as-targets).
 export const RULES = {
-  grenades: 15,
+  grenades: 12,
   wallHp: 100,
   wordHits: 2, // hits needed to destroy one graffiti word
-  wordDamage: 11, // first word hit
+  wordDamage: 9, // first word hit
   comboStep: 2, // + per consecutive word hit
   comboMax: 6,
   critBonus: 5, // impact inside the glowing marker
