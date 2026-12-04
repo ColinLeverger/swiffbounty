@@ -17,7 +17,7 @@ then build game 2 on the same engine.
 
 | # | Song | Game | Folder | State |
 |---|------|------|--------|-------|
-| 1 | Police Won't Stop Me | Burst the wall, smash the surveillance cameras, then ruin the boss "LE PATRON" (hammer golf, words as targets, beat sync, on-beat streak that opens the music, mode amour or grenade, 2 levels, daily wall, challenge links) | `docs/jeux/demo-e56bf18937e2/` | Unlisted demo, placeholder music |
+| 1 | Police Won't Stop Me | Burst the wall, smash the surveillance cameras, then ruin the boss "LE PATRON" (tap where you throw, beat timing as precision, words as targets, on-beat streak that opens the music, mode amour or grenade, 2 levels with their own rules, Normal or Difficile, daily wall, challenge links) | `docs/jeux/demo-e56bf18937e2/` | Unlisted demo, placeholder music |
 | 2 | TBD | TBD | — | — |
 | 3 | TBD | TBD | — | — |
 | 4 | TBD | TBD | — | — |
@@ -97,6 +97,11 @@ engine before a second game exists would be guessing its needs.
 - 2026-12-04: the artist's version is merged into game 1 (see the section below).
   No audio and no part of his file entered git; every new sound is procedural WebAudio.
   Check the new sounds and the swat on a real iPhone before release.
+- 2026-12-04: the owner's feedback on game 1 is in (see "Game 1: feedback round" below):
+  tap where you throw replaces the two meters, the boss fight is shorter with 3 phases
+  and visible hits, level 2 gets one new rule per act, and a "Difficile" mode keeps
+  the long game for those who want it. Normal is short: about 1 min for the simulated
+  average player. Check the tap aim and the reticle on a real phone before release.
 
 ## Game 1: the artist's version, merged (2026-12-04)
 
@@ -158,17 +163,95 @@ What was built:
   the level.
 - **Polish:** in daylight the wall holes show the sky colour and fire, glow and smoke
   are halved; a lighter love finale; the big message and its sub-line stack in one box.
-- **Balance** (`node tools/smoke.mjs --balance 16`: seeded simulated players, ~2.7 s
-  per shot, who wait for a shield to pass 80 % of the time): average aim wins 15/16 on
-  level 1 and 12/16 on level 2, a run lasts about 2 min 20; a weaker aim loses 16/16,
-  mostly at the cameras; bad aim loses 16/16 in act 1. Boss HP 140, wall bonus 24.
+- **Balance before the feedback round** (two meters, ~2.7 s per shot): average aim won
+  15/16 on level 1 and 12/16 on level 2, a run lasted about 2 min 20. Boss HP 140. The
+  current figures are in the next section.
 - Draw calls stay under 70 in every state of both levels (budget 150).
 
 Kept from our version: the words are the targets, the Three.js engine, beat sync, the
 streak and music filter, the daily seed, challenge links. Title stays "Police Won't
 Stop Me".
 
+## Game 1: feedback round (2026-12-04)
+
+The owner's feedback, and what changed. His words, relayed by the coordinator: "too
+long to kill the boss and we don't see that we hit him", "aiming is annoying and slow",
+"la campagne is too similar to la ville", and "the goal is to promote the song but not
+to make the gamer suffer very long. maybe create a hard mode / difficult mode for the
+persons interested in playing long".
+
+**Tap where you throw.** The two sweeping meters are gone. One tap throws at once
+toward the tapped point, on a lob, up to 2 shots in the air. The tap is cast onto the
+plane of the act's targets: the wall (and the boss just behind it), or the cameras'
+plane in act 2. Only that plane is read. A tap on a cop's screen area aims at the wall
+behind him; his shield then blocks the lob or not, exactly as before, and there is no
+cop-specific aim code. `make smoke` asserts that such a tap lands on the wall plane, on
+the same screen ray. A tap on a flying item still swats it first.
+
+- **Beat timing is the precision.** Within the beat window (0.11 s Normal, 0.08 s
+  Difficile) the shot lands dead-on and feeds the streak and the music filter. Off the
+  beat it drifts from the point, in proportion to the timing error (up to 1.5 units
+  Normal, 2.2 Difficile). The drift direction comes from the run's seeded stream, so the
+  same inputs give the same run.
+- **Reticle.** A cyan cross follows the pointer (desktop) or stays at the last tap
+  (touch), with the arc of the lob and a dashed ring showing the drift a throw would
+  get right now. The ring closes onto the cross on each beat and opens between beats.
+  Space or Enter throws at the reticle.
+
+**Boss: shorter, 3 phases, visible hits.** Boss HP 85 in Normal (6 to 7 good hits),
+140 in Difficile. At 2/3 and 1/3 HP he loses one luxury item for good (LE PATRON: the
+gold chain, then the gold shades), staggers back, cash and bits spill, and the HUD says
+"PHASE 2 !". The spots then pick only from his remaining items. Every hit: an 80 ms
+hit-stop of the game clock (the music goes on), a recoil scaled to the damage, a
+floating damage number at the impact ("−14", "CRITIQUE −18" for a hit within 0.55 of
+the spot's centre; pink with a heart in amour mode), a small camera shake. Body hits
+get a smaller version. An HP bar now floats over his head in world space; the HUD bar
+stays too and reads "LE PATRON · PHASE n/3".
+
+**Level 2 "La campagne": one new rule per act.** Level 1 is unchanged.
+
+- **Wind** (acts 1 to 3): seeded, two slow waves, pushes every shot sideways by up to
+  1.3 units at the wall (2.8 Difficile). A windsock by the wall and the grass show it;
+  the HUD shows "VENT" with 0 to 3 arrows. The player leads the aim.
+- **Drones** replace the helicopter cameras in act 2: smaller, faster, seeded zigzags.
+  Same count and bonus.
+- **Cows** cross the path between the player and the cops. A low shot that meets one
+  stops ("MEUH !"); the cow walks on. Cows are never targets: nothing happens to them.
+- **Boss variant "LE GROS PROPRIO"**, a fictional land-grab tycoon: brown tweed, a big
+  hat, a gold pocket watch, bundles of title deeds, a gold pipe. He throws title deeds,
+  a tractor key, a golden watering can, gold bars and cash. His super attack is
+  "EXPROPRIATION". He loses his hat, then his watch. It is data in `boss.js`
+  (`VARIANTS`), read by the same code as LE PATRON.
+
+**Difficulty: Normal (default) or Difficile 🔥.** Chosen on the start screen,
+remembered, never locked. `HARD` in `config.js` is merged over `RULES`: more wall (240
+HP, 18 hits a word), more ammo to match, boss HP 140, faster items and charges, a tighter
+beat window, more drift, stronger wind, faster and smaller drones, faster cows. Each
+difficulty keeps its own record (`pwsm-record…-hard`) and its own daily seed. Challenge
+links carry it (`&x=hard`; anything else reads as Normal).
+
+**Balance** (`node tools/smoke.mjs --balance 16`, run on 2026-12-04). Simulated
+players tap the target with hand noise, lead moving targets, read the wind, hit the
+beat half of the time (average) or a quarter (weak), take 1.4 to 2.4 s per shot, and
+wait for a shield or a cow to pass 80 % of the time.
+
+| Difficulty | Level | Average aim | Run (boss) | Weak aim | Bad aim |
+|---|---|---|---|---|---|
+| Normal | 1 | 16/16 | 61 s (16 s) | 16/16, 82 s | 0/16 |
+| Normal | 2 | 16/16 | 66 s (17 s) | 5/16, 82 s | 0/16 |
+| Difficile | 1 | 15/16 | 137 s (26 s) | 0/16 | 0/16 |
+| Difficile | 2 | 9/16 | 136 s (25 s) | 0/16 | 0/16 |
+
+Before this round the run lasted about 2 min 20 (138 to 148 s). Normal is now about
+1 min in the simulation; a human who looks for the beat will take longer, which still
+fits in 1 min 30. Difficile has the old length.
+
 ## Open
+
+- **OPEN:** Normal level 2 is hard for a weak player (5/16, mostly out of ammo at the
+  drones or the second half of the wall). Raise its ammo if testers find it so.
+- **OPEN:** Difficile level 2 is won 9/16 by the average simulated player. That is the
+  point of the mode, but check it with real players.
 
 - **OPEN:** titles, release dates and game ideas for songs 2 to 6.
 - **OPEN:** whether the V1 track in `private/` is the final master. If not, measure the
