@@ -102,6 +102,9 @@ engine before a second game exists would be guessing its needs.
   and visible hits, level 2 gets one new rule per act, and a "Difficile" mode keeps
   the long game for those who want it. Normal is short: about 1 min for the simulated
   average player. Check the tap aim and the reticle on a real phone before release.
+- 2026-12-04: Normal level 2 gets 8 more starting ammo and 4 more for the drones
+  (`RULES.l2`, zero in Difficile). The weak simulated player now wins 13/16, up from
+  5/16. The demo badge moved below the word chips: it covered the third one on phones.
 
 ## Game 1: the artist's version, merged (2026-12-04)
 
@@ -238,7 +241,7 @@ wait for a shield or a cow to pass 80 % of the time.
 | Difficulty | Level | Average aim | Run (boss) | Weak aim | Bad aim |
 |---|---|---|---|---|---|
 | Normal | 1 | 16/16 | 61 s (16 s) | 16/16, 82 s | 0/16 |
-| Normal | 2 | 16/16 | 66 s (17 s) | 5/16, 82 s | 0/16 |
+| Normal | 2 | 16/16 | 66 s (17 s) | 13/16, 105 s | 0/16 |
 | Difficile | 1 | 15/16 | 137 s (26 s) | 0/16 | 0/16 |
 | Difficile | 2 | 9/16 | 136 s (25 s) | 0/16 | 0/16 |
 
@@ -248,8 +251,6 @@ fits in 1 min 30. Difficile has the old length.
 
 ## Open
 
-- **OPEN:** Normal level 2 is hard for a weak player (5/16, mostly out of ammo at the
-  drones or the second half of the wall). Raise its ammo if testers find it so.
 - **OPEN:** Difficile level 2 is won 9/16 by the average simulated player. That is the
   point of the mode, but check it with real players.
 

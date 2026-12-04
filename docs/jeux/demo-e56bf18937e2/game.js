@@ -131,7 +131,7 @@ export class Game {
     this.world.country.setLane(two, rng(key + ':cows'), C.cowSpeed);
     this.T = 0;
     this.copP = [0, 1].map(() => ({ w: 0.6 + rnd() * 0.5, ph: rnd() * 6.283, amp: 4.6 + rnd() * 1.2 }));
-    this.ammo = R.grenades; this.hp = R.wallHp; this.score = 0; this.combo = 0; this.shots = 0;
+    this.ammo = R.grenades + (this.level === 2 ? R.l2.grenades : 0); this.hp = R.wallHp; this.score = 0; this.combo = 0; this.shots = 0;
     this.act = 1; this.camHit = [-1, -1, -1]; this.camY = [0, 0, 0]; this.camX = [0, 0, 0]; this.blocks = 0; this.cowBlocks = 0;
     for (const b of this.balls) b.on = false;
     this.chain = 0; this.launchT = -9; this.lastHitT = 0; this.stopT = 0; this.audio.setOpen(0); this.hud.streak(0, 1);
@@ -266,8 +266,8 @@ export class Game {
     this.audio.siren(2.4);
   }
   heliDone() {
-    this.act = 3; this.ammo += this.R.heliBonus; this.heli.leave(this.T + 1.6);
-    this.hud.say('BIEN JOUÉ ! FINIS LE MUR !', `+${this.R.heliBonus} ${this.theme.ammo}`, this.T, 2.4, 'good');
+    this.act = 3; const bonus = this.R.heliBonus + (this.level === 2 ? this.R.l2.heliBonus : 0); this.ammo += bonus; this.heli.leave(this.T + 1.6);
+    this.hud.say('BIEN JOUÉ ! FINIS LE MUR !', `+${bonus} ${this.theme.ammo}`, this.T, 2.4, 'good');
     if (this.wall.words.every((x) => x.hp <= 0)) this.startBreak();
   }
   startBreak() {

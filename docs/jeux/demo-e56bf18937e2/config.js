@@ -68,9 +68,11 @@ export const RULES = {
   swayAt: 0.5, // markers start to move
   // level 2 "La campagne": one new rule per act
   country: { wind: 1.3, windRate: 0.22, droneSpeed: 0.8, droneSize: 0.95, cowSpeed: 1.1 },
+  l2: { grenades: 8, heliBonus: 4 }, // extra ammo on level 2: wind and drones cost shots
 };
 export const HARD = {
   grenades: 50, wallHp: 240, breakBonus: 12, beatWindow: 0.08, drift: 2.2, wordHits: 18, wordDamage: 1.4, comboMax: 1.5,
+  l2: { grenades: 0, heliBonus: 0 },
   boss: { hp: 140, itemDur: [3.1, 2.6], throwGap: [3.7, 2.8], chargeFirst: 11, chargeEvery: 14 },
   country: { wind: 2.8, windRate: 0.3, droneSpeed: 1.45, droneSize: 0.65, cowSpeed: 1.4 },
 };
