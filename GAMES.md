@@ -17,7 +17,7 @@ then build game 2 on the same engine.
 
 | # | Song | Game | Folder | State |
 |---|------|------|--------|-------|
-| 1 | Police Won't Stop Me | Burst the wall (hammer golf, words as targets, beat sync, on-beat streak that opens the music, daily wall, challenge links) | `docs/jeux/demo-e56bf18937e2/` | Unlisted demo, placeholder music |
+| 1 | Police Won't Stop Me | Burst the wall, smash the surveillance cameras, then ruin the boss "LE PATRON" (hammer golf, words as targets, beat sync, on-beat streak that opens the music, mode amour or grenade, 2 levels, daily wall, challenge links) | `docs/jeux/demo-e56bf18937e2/` | Unlisted demo, placeholder music |
 | 2 | TBD | TBD | — | — |
 | 3 | TBD | TBD | — | — |
 | 4 | TBD | TBD | — | — |
@@ -64,13 +64,23 @@ image, and three small modules written to be reused as they are:
 
 - `seed.js`: a PRNG seeded by a string, and the local date. Same date, same run: the
   "wall of the day" everyone plays.
-- `challenge.js`: the challenge link codec (`?d=YYYYMMDD&s=<score>&n=<name>`). It
-  validates the date, clamps the score and strips the name to letters, digits and
-  spaces (16 at most). The page still renders the name with `textContent` only.
+- `challenge.js`: the challenge link codec (`?d=YYYYMMDD&s=<score>&n=<name>&l=<level>`).
+  It validates the date, clamps the score and the level, and strips the name to
+  letters, digits and spaces (16 at most). The page still renders the name with
+  `textContent` only.
+- `prefs.js`: one remembered choice in localStorage (`pref(key, default, allowed)`),
+  safe in private mode. Holds the mode, the level, the level-2 unlock and the name.
+- `pick.js`: tap picking in screen space (`pick()` nearest projected point within a
+  radius, `toScreen()`). Used to swat the boss's items.
+- `rig()` in `toon.js`: builds a skinned low-poly character from rigid parts on bones.
+  The cops, the boss, the cows and the hens all use it.
+- `theme.js` is the pattern for a skin switch: one data object per theme (names, icons,
+  projectile, burst, messages); the generic code reads it and never tests the theme.
 - `musicfilter.js`: routes the music element through a low-pass filter and a gain, so
   the music opens up as the player does well. Create it inside the first tap (iOS).
 
-Specific to game 1: `game.js`, `wall.js`, `cops.js`, `world.js`.
+Specific to game 1: `game.js`, `wall.js`, `cops.js`, `world.js`, `heli.js`, `boss.js`,
+`country.js`, and the content of `theme.js`.
 
 Recommendation: start game 2 by copying game 1's folder. Move the generic modules to
 `docs/jeux/_engine/` only when game 2 actually reuses them unchanged. Extracting an
@@ -84,6 +94,79 @@ engine before a second game exists would be guessing its needs.
   on-beat streak up to x3 that opens a low-pass filter on the music, hit-stop) and
   "challenge a friend" (daily seeded wall, challenge links). 24 shots per run now.
   The music now plays through WebAudio: check it again on iOS Safari before release.
+- 2026-12-04: the artist's version is merged into game 1 (see the section below).
+  No audio and no part of his file entered git; every new sound is procedural WebAudio.
+  Check the new sounds and the swat on a real iPhone before release.
+
+## Game 1: the artist's version, merged (2026-12-04)
+
+Swiff built his own fork of V1 (`orca_share_media…html`, kept out of git because it
+embeds the release track). His ideas join ours as follows.
+
+**Police are never targets: their shields block, nothing else. Decided 2026-12-04, for legal safety.**
+In every mode, level, text and test, the player never aims at a police officer. The
+riot cops patrol in front of the wall; a shot that meets a shield is blocked
+("BLOQUÉ !"): the shot is spent, the cop stays standing and keeps blocking. When the
+wall falls they walk off to the sides. When the player runs out of ammo they take him
+away. `make smoke` asserts that a shield hit leaves the cop standing and blocking, and
+fails if the game folder contains wording from an earlier version where they were hit.
+
+In amour mode only, warmth reaches the cops without making them targets:
+
+- **Contagion:** a heart that lands on the wall or a word within 2.5 units of a
+  patrolling cop sends hearts up over his helmet; he smiles and lowers his shield a
+  little for about 1 s ("L’amour est contagieux 💘"). It is cosmetic: blocking works
+  exactly as before. A shot on the shield never sets it off.
+- **Finale:** when the wall falls, the cops put their shields down and dance on the
+  sidewalk, out of the line of fire, for the rest of the run.
+- **Lose scene:** the cops walk off arm in arm with Swiff, with hearts. Grenade mode
+  keeps the scene where they take him away.
+
+`make smoke` checks that a nearby wall hit sets off the contagion, that a shield hit
+does not, and that the shield still blocks during it.
+
+What was built:
+
+- **Mode amour 💘 / grenade 💣**, chosen on the start and end screens and remembered.
+  `theme.js` holds the ammo name and icon, the projectile (3D heart or grenade), the
+  burst palette and the messages. A blocked shot: sparks and a puff in grenade mode, a
+  heart that bounces back off the shield in amour mode.
+- **Four acts.** Act 1, the wall. Act 2 at half wall HP: "ALERTE ! SURVEILLANCE !", the
+  police helicopter lowers 3 surveillance cameras on cables (CCTV boxes with a lens and
+  a blinking red light). The HUD reads "CAMÉRAS n/3". A hit: "CAMÉRA HS !"; in grenade
+  mode the camera drops off its cable and breaks on the ground, in amour mode it tilts
+  down, its light glows pink, then goes dark. All 3 down: +6 ammo, "BIEN JOUÉ ! FINIS LE
+  MUR !". Act 3, the rest of the wall. Act 4: the wall explodes (+24 ammo) and LE PATRON
+  comes, a fictional fat-cat caricature.
+- **The boss's luxury is the target.** His weak spots are the objects he wears or
+  carries: a gold chain with a medallion, two cash bags, gold shades, a cigar. Two of
+  them glow at a time; a hit breaks the object into bits of its colours, and the spot
+  moves to another object. A broken object comes back when it is picked again (he has
+  plenty). He throws a watch, a gold bar, champagne, a handbag or banknotes: a tap
+  destroys it (+2, no shot fired), a landed one costs 1. Every 16 s a "SUPER ATTAQUE"
+  charges for 6 s and steals 4, unless one of his objects is hit during the charge.
+- **Endings.** Grenade: his fortune bursts out of him (banknotes, gold, champagne), he
+  is left in his plain suit, turns and runs off. He does not blow up. Amour: he
+  "craque", hands on his heart, hearts rise, he hops, then strolls away happy.
+- The boss's spot order and item sequence come from the daily seed, on two streams of
+  their own, so they do not depend on how the player plays.
+- **Ambience:** a police car passes every 16 s (red and blue lights, doppler siren).
+  Night sky with stars and a moon.
+- **Level 2 "La campagne":** day sky, clouds, sun, grass, flowers, a dirt path, ivy on
+  the wall, trees, hay bales, fences, a barn, cows and hens (moo and cluck). Unlocked
+  after winning level 1 once; `?niveau=2` unlocks it for testing; challenge links carry
+  the level.
+- **Polish:** in daylight the wall holes show the sky colour and fire, glow and smoke
+  are halved; a lighter love finale; the big message and its sub-line stack in one box.
+- **Balance** (`node tools/smoke.mjs --balance 16`: seeded simulated players, ~2.7 s
+  per shot, who wait for a shield to pass 80 % of the time): average aim wins 15/16 on
+  level 1 and 12/16 on level 2, a run lasts about 2 min 20; a weaker aim loses 16/16,
+  mostly at the cameras; bad aim loses 16/16 in act 1. Boss HP 140, wall bonus 24.
+- Draw calls stay under 70 in every state of both levels (budget 150).
+
+Kept from our version: the words are the targets, the Three.js engine, beat sync, the
+streak and music filter, the daily seed, challenge links. Title stays "Police Won't
+Stop Me".
 
 ## Open
 
