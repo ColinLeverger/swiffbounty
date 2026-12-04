@@ -1,7 +1,7 @@
 // Low-poly riot cops: one skinned mesh each (parts rigidly bound to bones),
 // plus a riot shield with a POLICE texture. Same toon material as the rest.
 import * as THREE from 'three';
-import { toon, M4 } from './toon.js';
+import { toon, M4, rig } from './toon.js';
 
 // bone ids
 const B = { hips: 0, spine: 1, chest: 2, head: 3, uaL: 4, faL: 5, uaR: 6, faR: 7, thL: 8, shL: 9, thR: 10, shR: 11 };
@@ -48,35 +48,6 @@ function parts() {
   return P;
 }
 
-function buildGeometry() {
-  const P = parts();
-  let nv = 0, ni = 0;
-  for (const [g] of P) { nv += g.attributes.position.count; ni += g.index.count; }
-  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4), idx = new Uint16Array(ni);
-  let vo = 0, io = 0; const c = new THREE.Color();
-  for (const [g, color, m, bone] of P) {
-    g.applyMatrix4(m);
-    const p = g.attributes.position, n = g.attributes.normal; c.set(color);
-    for (let i = 0; i < p.count; i++) {
-      const v = vo + i;
-      pos[v * 3] = p.getX(i); pos[v * 3 + 1] = p.getY(i); pos[v * 3 + 2] = p.getZ(i);
-      nor[v * 3] = n.getX(i); nor[v * 3 + 1] = n.getY(i); nor[v * 3 + 2] = n.getZ(i);
-      col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
-      si[v * 4] = bone; sw[v * 4] = 1;
-    }
-    for (let i = 0; i < g.index.count; i++) idx[io + i] = g.index.getX(i) + vo;
-    vo += p.count; io += g.index.count;
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  out.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
-  out.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
-  out.setIndex(new THREE.BufferAttribute(idx, 1));
-  return out;
-}
-
 function shieldTexture() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 384;
   const x = c.getContext('2d');
@@ -91,36 +62,29 @@ function shieldTexture() {
   return t;
 }
 
-let GEO = null, MAT = null, SHIELD_GEO = null, SHIELD_MAT = null;
+let MAKE = null, SHIELD_GEO = null, SHIELD_MAT = null, SMILE_GEO = null, SMILE_MAT = null;
 
 export class Cop {
   constructor(scene) {
-    if (!GEO) {
-      GEO = buildGeometry();
-      MAT = toon({ vertexColors: true }, { rim: 0.9 });
+    if (!MAKE) {
+      MAKE = rig(parts(), JOINT, PARENT, toon({ vertexColors: true }, { rim: 0.9 }));
       SHIELD_GEO = new THREE.BoxGeometry(2.05, 3.15, 0.08);
+      SMILE_GEO = new THREE.TorusGeometry(0.11, 0.028, 4, 8, Math.PI); SMILE_MAT = new THREE.MeshBasicMaterial({ color: 0xffffff });
       const tex = shieldTexture();
       SHIELD_MAT = [toon({ color: 0x9aa6b8 }), toon({ color: 0x9aa6b8 }), toon({ color: 0x9aa6b8 }), toon({ color: 0x9aa6b8 }), toon({ map: tex, emissive: 0x223355, emissiveIntensity: 0.6 }, { rim: 0.5 }), toon({ color: 0x1c2333 })];
     }
     this.group = new THREE.Group();
-    this.bones = JOINT.map(() => new THREE.Bone());
-    this.bones.forEach((b, i) => {
-      const p = JOINT[i], q = PARENT[i] >= 0 ? JOINT[PARENT[i]] : [0, 0, 0];
-      b.position.set(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
-      if (PARENT[i] >= 0) this.bones[PARENT[i]].add(b);
-    });
-    this.mesh = new THREE.SkinnedMesh(GEO, MAT);
-    this.mesh.add(this.bones[0]);
-    this.mesh.updateMatrixWorld(true);
-    this.mesh.bind(new THREE.Skeleton(this.bones));
-    this.mesh.frustumCulled = false;
+    Object.assign(this, MAKE());
     this.group.add(this.mesh);
     this.shield = new THREE.Mesh(SHIELD_GEO, SHIELD_MAT);
     this.shield.position.set(0, 2.75, 0.85);
     this.group.add(this.shield);
+    // a smile on the visor, shown only by the love-mode contagion (cosmetic)
+    this.smile = new THREE.Mesh(SMILE_GEO, SMILE_MAT);
+    this.smile.position.set(0, 0.14, 0.42); this.smile.rotation.z = Math.PI; this.smile.visible = false;
+    this.bones[B.head].add(this.smile);
     this.group.visible = false;
     scene.add(this.group);
-    this.rest = this.bones.map((b) => b.position.clone());
   }
 
   // o: { walk, run, ph, hold, fear, reach, back }

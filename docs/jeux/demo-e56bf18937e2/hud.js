@@ -1,35 +1,42 @@
-// DOM HUD: counters, wall bar, word chips, messages, meter, screens, share image.
-import { TITLE, PRESAVE_URL, SHARE_URL, RULES } from './config.js';
+// DOM HUD: ammo, act bar, word chips, messages, meter, screens, share image.
+import { TITLE, PRESAVE_URL, SHARE_URL } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 // French typography: no line break before ! ? : ;
 export const fr = (t) => t.replace(/ ([!?:;])/g, '\u00a0$1');
-const GRENADE_SVG = '<svg viewBox="0 0 24 28" aria-hidden="true"><rect x="9" y="1" width="6" height="5" rx="1" fill="#9aa3b4" stroke="#000" stroke-width="1.5"/><path d="M15 4h5l2 5" fill="none" stroke="#000" stroke-width="2.5"/><path d="M15 4h5l2 5" fill="none" stroke="#c9d1dd" stroke-width="1.2"/><ellipse cx="12" cy="17" rx="9" ry="10" fill="#6a8435" stroke="#000" stroke-width="2"/><rect x="3" y="15" width="18" height="3.4" fill="#ffc50a" stroke="#000" stroke-width="1"/><path d="M7 10v14M12 8v18M17 10v14" stroke="#3f5420" stroke-width="1.4"/></svg>';
-
 export class Hud {
   constructor() {
-    this.ammoEl = $('ammo'); this.hp = $('hpfill'); this.sc = $('sc'); this.msg = $('msg'); this.sub = $('sub'); this.tip = $('tip');
+    this.ammoEl = $('ammo'); this.ammoN = $('ammon'); this.ammoIcon = $('ammoi'); this.hp = $('hpfill'); this.lbl = $('lbl'); this.sc = $('sc');
+    this.box = $('say'); this.msg = $('msg'); this.sub = $('sub'); this.tip = $('tip');
     this.meter = $('meter'); this.pk = $('pk'); this.beatEl = $('beat'); this.onbeat = $('onbeat'); this.chips = [...document.querySelectorAll('#words .chip')];
-    this.ticks = [...document.querySelectorAll('#meter .tick')];
+    this.words = $('words'); this.ticks = [...document.querySelectorAll('#meter .tick')];
     this.top = $('top'); this.streakEl = $('streak'); this.pips = [...document.querySelectorAll('#streak i')]; this.mult = $('mult');
-    this.ammoEl.innerHTML = Array.from({ length: RULES.grenades }, () => `<i>${GRENADE_SVG}</i>`).join('');
-    this.icons = [...this.ammoEl.children];
     this.last = {}; this.msgUntil = 0;
   }
   set(key, v, fn) { if (this.last[key] !== v) { this.last[key] = v; fn(v); } }
-  stats(ammo, hp, score, words) {
-    this.set('ammo', ammo, (a) => this.icons.forEach((el, i) => el.classList.toggle('spent', i >= a)));
-    this.set('hp', hp, (h) => { this.hp.style.transform = `scaleX(${Math.max(0, h) / 100})`; this.hp.parentElement.classList.toggle('low', h <= 33); });
+  // theme: icon (SVG markup from theme.js) and name of the ammo
+  theme(t) { this.ammoIcon.innerHTML = t.icon; this.ammoEl.setAttribute('aria-label', t.ammo + ' restant(e)s'); }
+  // bar: 0-1 of the current act's bar; words: the word chips (null hides them)
+  stats(ammo, bar, label, score, words) {
+    this.set('ammo', ammo, (a) => {
+      const up = a > (this.prevAmmo ?? a); this.prevAmmo = a;
+      this.ammoN.textContent = a; this.ammoEl.classList.toggle('low', a <= 3);
+      this.ammoEl.animate?.([{ transform: `scale(${up ? 1.35 : 0.8})` }, { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' });
+    });
+    this.set('hp', Math.round(bar * 200), (h) => { this.hp.style.transform = `scaleX(${Math.max(0, h) / 200})`; this.hp.parentElement.classList.toggle('low', h <= 66); });
+    this.set('lbl', label, (l) => { this.lbl.textContent = l; });
     this.set('sc', score, (s) => { this.sc.textContent = s.toLocaleString('fr-FR'); });
-    for (let i = 0; i < 3; i++) this.set('w' + i, words[i].hp > 0 ? words[i].hits : -1, (h) => { this.chips[i].classList.toggle('dead', h < 0); this.chips[i].classList.toggle('hit', h > 0); });
+    this.set('words', !!words, (w) => { this.words.hidden = !w; });
+    if (words) for (let i = 0; i < 3; i++) this.set('w' + i, words[i].hp > 0 ? words[i].hits : -1, (h) => { this.chips[i].classList.toggle('dead', h < 0); this.chips[i].classList.toggle('hit', h > 0); });
   }
+  // one message at a time: the big line, then its sub-line stacked under it
   say(text, sub, T, dur = 1.5, kind = '') {
     this.msg.textContent = fr(text); this.sub.textContent = fr(sub || '');
-    this.msg.className = 'h display stroke show ' + kind; this.msgUntil = T + dur;
+    this.msg.className = 'display stroke ' + kind; this.box.className = 'h show'; this.msgUntil = T + dur;
     this.msg.getAnimations?.().forEach((a) => a.cancel());
     this.msg.animate?.([{ transform: 'scale(1.5)', opacity: 0 }, { transform: 'scale(.92)', opacity: 1, offset: 0.45 }, { transform: 'scale(1)', opacity: 1 }], { duration: 320, easing: 'ease-out' });
   }
-  tick(T) { if (this.msgUntil && T > this.msgUntil) { this.msgUntil = 0; this.msg.className = 'h display stroke'; this.sub.textContent = ''; } }
+  tick(T) { if (this.msgUntil && T > this.msgUntil) { this.msgUntil = 0; this.box.className = 'h'; } }
   setTip(t) { this.set('tip', t, (v) => { this.tip.textContent = fr(v); this.tip.classList.toggle('show', !!v); }); }
   setMeter(show, g, words) {
     this.set('meterShow', show, (s) => this.meter.classList.toggle('show', s));
@@ -58,7 +65,7 @@ export class Hud {
 }
 
 // ---- share image (canvas composite, reusing V1's title card idea) ----
-export async function shareImage(shot, logo, score, won, day) {
+export async function shareImage(shot, logo, score, headline, day) {
   const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d');
   x.fillStyle = '#0b0a14'; x.fillRect(0, 0, W, H);
@@ -73,7 +80,7 @@ export async function shareImage(shot, logo, score, won, day) {
   const title = (txt, y, fs, fill) => { x.font = `400 ${fs}px "Alfa Slab One", Impact, sans-serif`; x.lineWidth = fs * 0.2; x.strokeStyle = '#000'; x.strokeText(txt, W / 2, y, W * 0.92); x.fillStyle = fill; x.fillText(txt, W / 2, y, W * 0.92); };
   title(TITLE.toUpperCase(), 930, 82, '#ffc50a');
   ['#f04a23', '#f9e93b', '#6a8435'].forEach((k, i) => { x.fillStyle = k; x.fillRect(W / 2 - 330, 970 + i * 16, 660, 16); });
-  title(won ? 'MUR DÉTRUIT !' : 'LE MUR A TENU…', 1110, 64, '#fff');
+  title(headline, 1110, 64, '#fff');
   x.font = '700 54px Inter, sans-serif'; x.fillStyle = '#f9e93b'; x.fillText(`Score : ${score.toLocaleString('fr-FR')}`, W / 2, 1195);
   x.font = '700 40px Inter, sans-serif'; x.fillStyle = '#fff'; x.fillText(`Bats mes ${score.toLocaleString('fr-FR')} points, mur du ${day}`, W / 2, 1262, W * 0.92);
   x.font = '500 32px Inter, sans-serif'; x.fillStyle = '#cfcbe0'; x.fillText(SHARE_URL.replace(/^https?:\/\//, '').replace(/\/$/, ''), W / 2, 1312, W * 0.92);

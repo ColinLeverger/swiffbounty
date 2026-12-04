@@ -1,7 +1,7 @@
-// Generic: the "challenge a friend" link codec. ?d=YYYYMMDD&s=<score>&n=<name>
+// Generic: the "challenge a friend" link codec. ?d=YYYYMMDD&s=<score>&n=<name>&l=<level>
 // Everything read from the URL is untrusted: the date must be a real date, the
-// score is clamped, the name keeps letters, digits and spaces only (max 16).
-// Callers still render the name with textContent, never innerHTML.
+// score is clamped, the name keeps letters, digits and spaces only (max 16),
+// the level is one digit 1-9. Callers still render the name with textContent, never innerHTML.
 export const NAME_MAX = 16;
 const MAX_SCORE = 9999999;
 
@@ -17,20 +17,23 @@ function cleanDate(v) {
   return `${m[1]}-${m[2]}-${m[3]}`;
 }
 
-// -> { date, score, name } (score 0 = a date-only link) or null when unusable
+export const cleanLevel = (v) => (/^[1-9]$/.test(String(v)) ? +v : 1);
+
+// -> { date, score, name, level } (score 0 = a date-only link) or null when unusable
 export function readChallenge(search) {
   const q = new URLSearchParams(search), date = cleanDate(q.get('d'));
   if (!date) return null;
   const s = Math.floor(Number(q.get('s')));
-  return { date, score: Number.isFinite(s) && s > 0 ? Math.min(MAX_SCORE, s) : 0, name: cleanName(q.get('n')) };
+  return { date, score: Number.isFinite(s) && s > 0 ? Math.min(MAX_SCORE, s) : 0, name: cleanName(q.get('n')), level: cleanLevel(q.get('l')) };
 }
 
-export function challengeUrl(base, date, score, name) {
+export function challengeUrl(base, date, score, name, level = 1) {
   const u = new URL(base);
   u.search = '';
   u.searchParams.set('d', date.replace(/-/g, ''));
   u.searchParams.set('s', String(Math.max(0, Math.min(MAX_SCORE, Math.round(score)))));
   const n = cleanName(name);
   if (n) u.searchParams.set('n', n);
+  if (cleanLevel(level) > 1) u.searchParams.set('l', String(cleanLevel(level)));
   return u.href;
 }

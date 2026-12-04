@@ -66,5 +66,47 @@ export function mergeParts(parts) {
   return out;
 }
 
+// Rigid parts bound to bones: the whole character is one SkinnedMesh, one draw.
+// parts: [geometry, colour, matrix, bone]; joints: bind-pose world positions; parents: bone parent ids.
+export function rig(parts, joints, parents, mat) {
+  let nv = 0, ni = 0;
+  for (const [g] of parts) { nv += g.attributes.position.count; ni += g.index.count; }
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4), idx = new Uint32Array(ni);
+  let vo = 0, io = 0; const c = new THREE.Color();
+  for (const [g, color, m, bone] of parts) {
+    if (m) g.applyMatrix4(m);
+    const p = g.attributes.position, n = g.attributes.normal; c.set(color);
+    for (let i = 0; i < p.count; i++) {
+      const v = vo + i;
+      pos[v * 3] = p.getX(i); pos[v * 3 + 1] = p.getY(i); pos[v * 3 + 2] = p.getZ(i);
+      nor[v * 3] = n.getX(i); nor[v * 3 + 1] = n.getY(i); nor[v * 3 + 2] = n.getZ(i);
+      col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
+      si[v * 4] = bone; sw[v * 4] = 1;
+    }
+    for (let i = 0; i < g.index.count; i++) idx[io + i] = g.index.getX(i) + vo;
+    vo += p.count; io += g.index.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return (material = mat) => {
+    const bones = joints.map(() => new THREE.Bone());
+    bones.forEach((b, i) => {
+      const p = joints[i], q = parents[i] >= 0 ? joints[parents[i]] : [0, 0, 0];
+      b.position.set(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+      if (parents[i] >= 0) bones[parents[i]].add(b);
+    });
+    const mesh = new THREE.SkinnedMesh(geo, material);
+    mesh.add(bones[0]); mesh.updateMatrixWorld(true);
+    mesh.bind(new THREE.Skeleton(bones));
+    mesh.frustumCulled = false;
+    return { mesh, bones, rest: bones.map((b) => b.position.clone()) };
+  };
+}
+
 export const M4 = (x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));

@@ -35,13 +35,17 @@ export const PALETTE = {
 };
 
 // Gameplay. No dead time: the next shot is ready while up to 2 are in the air,
-// so a shot takes ~2.5-3 s; 24 shots and slow damage keep a run near 60-90 s.
-// Tuned with a simulated player (taps when the meters reach a noisy target):
-// the smoke test's average aim wins 58 runs in 60 with ~5 left (~56 s with perfect
-// reflexes, so longer for a human); bad aim loses with the wall near half.
+// so a shot takes ~2.5-3 s. Four acts: the wall down to half, the helicopter
+// cameras, the rest of the wall, then the boss. Ammo is also life: won (cameras,
+// wall down, swatted items) and lost (items that land, the super attack).
+// Balance figures from the simulated players are in GAMES.md.
 export const RULES = {
-  grenades: 24,
+  grenades: 24, // starting ammo
   wallHp: 100,
+  heliAt: 50, // wall HP where the helicopter comes (act 2)
+  heliBonus: 6, // ammo for the 3 surveillance cameras
+  breakBonus: 24, // ammo when the wall falls and the boss comes
+  boss: { hp: 140, spot: 11, comboStep: 1.5, comboMax: 5, body: 3, swat: 2, land: 1, steal: 4, cancel: 500 },
   wordHits: 4, // hits needed to destroy one graffiti word
   wordDamage: 2.8, // first word hit
   comboStep: 1, // + per consecutive word hit
@@ -51,7 +55,7 @@ export const RULES = {
   wallDamage: 2, // plain wall hit: small but it adds up, and keeps the combo
   onBeatDamage: 0.5, // per on-beat lock
   streakDamage: 1, // per streak level above x1 (x2 after 2 on-beat locks in a row, x3 after 4)
-  copsAt: [66, 33], // wall HP thresholds where a riot cop joins
+  copsAt: [75, 30], // wall HP thresholds where a riot cop joins (acts 1 and 3)
   swayAt: 50, // markers start to move
   fastAt: 40, // meters go faster
   // meter half-cycle, in beats: first two shots slow, then normal, then fast
