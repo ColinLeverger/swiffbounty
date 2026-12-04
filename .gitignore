@@ -6,3 +6,5 @@ screenshots/*
 screenshots-colin/
 SPECS.md
 photos-swiff/_source/
+tools/smoke-shots/
+node_modules/
