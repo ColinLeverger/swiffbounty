@@ -7,6 +7,10 @@
   else happens to them. Never aim at, hit, knock out, "fait craquer" or defeat a cop.
   Decided 2026-12-04 for legal safety, after a version that broke the rule was erased
   from the git history.
+- **Love mode may reach cops, never by aiming.** Hearts landing near a cop make him
+  smile and lower his shield for a moment (blocking still works), cops dance once the
+  wall falls, and the love-mode lose scene is an arm-in-arm exit. A hit on a cop or
+  his shield never triggers any of this. Decided 2026-12-04.
 - **An unreleased track never enters git.** It stays in `private/` (ignored) until its
   release day. The artist's own game files embed tracks as base64: keep them
   untracked and ignored, never copy their audio.
