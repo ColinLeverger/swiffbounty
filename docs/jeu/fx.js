@@ -167,11 +167,11 @@ export function createFx(scene) {
     debris: new Debris(scene),
   };
   const R = Math.random;
-  const FIRE0 = [2.4, 1.05, 0.12, 1], FIRE1 = [0.4, 0.05, 0.02, 0.15];
+  const FIRE0 = [1.9, 0.7, 0.07, 1], FIRE1 = [0.4, 0.05, 0.02, 0.15];
   // big = final blow; `toward` = z direction the blast throws stuff
   fx.blast = (x, y, z, big = false, toward = -1) => {
     const S = big ? 2.6 : 1;
-    fx.glow.emit(x, y, z - 0.3, 0, 0, 0, 0.3 * S, 2 * S, 4.5 * S, [1.3, 0.65, 0.15, 1], [0.4, 0.1, 0.02, 0]);
+    fx.glow.emit(x, y, z - 0.3, 0, 0, 0, 0.3 * S, 2 * S, 4.5 * S, [0.9, 0.4, 0.08, 1], [0.3, 0.06, 0.01, 0]);
     fx.rings.emit(x, y, z - 0.5, 0, 0, 0, 0.45 * (big ? 1.6 : 1), 0.6, 8 * S, [2.4, 1.8, 1.1, 1], [0.6, 0.3, 0.1, 0]);
     for (let i = 0; i < 26 * S; i++) {
       const a = R() * 6.28, b = R() * 3.14 - 1.57, sp = (3 + R() * 6) * S;
