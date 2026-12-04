@@ -66,10 +66,13 @@ Recommendation: start game 2 by copying game 1's folder. Move the generic module
 `docs/jeux/_engine/` only when game 2 actually reuses them unchanged. Extracting an
 engine before a second game exists would be guessing its needs.
 
+## Journal
+
+- 2026-12-04: the demo is tested on Firefox and iOS. The friend who wrote V1 agreed
+  to the rework and to the reuse of his avatar mesh.
+
 ## Open
 
 - **OPEN:** titles, release dates and game ideas for songs 2 to 6.
-- **OPEN:** the friend who wrote game 1's V1 has not yet agreed to the rework and to
-  the reuse of his avatar mesh.
 - **OPEN:** whether the V1 track in `private/` is the final master. If not, measure the
   beat grid again.

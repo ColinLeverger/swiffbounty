@@ -269,7 +269,7 @@ export class Game {
     const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     let D, lookY;
     if (a < 1) { D = 7.3 / (tan * a); lookY = 6.4; D = Math.min(D, 52); out.set(-0.03 * D, lookY + 0.06 * D, -D); at.set(0.2, lookY, 0); }
-    else { D = Math.max(28, 10.5 / tan); lookY = 4.6; out.set(-0.12 * D, lookY + 0.11 * D, -D); at.set(0.6, lookY, 0); }
+    else { D = Math.max(31, 11.4 / tan); lookY = 3.7; out.set(-0.12 * D, lookY + 0.11 * D, -D); at.set(0.6, lookY, 0); }
     if (st === 'flight' || (st === 'after' && T - this.ts < 0.9) || st === 'swing') {
       const fl = st === 'flight' ? sm(0.05, 0.7, T - this.ts) : st === 'after' ? 1 - sm(0.3, 0.9, T - this.ts) : 0;
       const fx = this.ball ? this.ball.x : this.tx, fy = this.ball ? Math.min(this.ball.y, 12) : hitY(this.ty);
