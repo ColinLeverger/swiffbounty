@@ -12,6 +12,8 @@ import { toon, mergeParts, M4 } from './toon.js';
 
 export const Z0 = -15, ZW = -0.4, ZC = -9, TF = 1.0, GRAV = 4.2;
 const SHIELD_TOP = 4.45, SHORT = 0.18, OVER = 0.94, AMP = 7.4;
+const POSE = { ...NONE }; // reused every frame, no allocation
+const copPose = (walk, run, ph, hold, fear, reach, back) => { POSE.walk = walk; POSE.run = run; POSE.ph = ph; POSE.hold = hold; POSE.fear = fear; POSE.reach = reach; POSE.back = back; return POSE; };
 const tri = (x) => { x = ((x % 2) + 2) % 2; return x < 1 ? x : 2 - x; };
 export const hitY = (g) => (g > OVER ? 19 : g < SHORT ? -1 : 0.6 + (g - SHORT) / (OVER - SHORT) * 13.2);
 const gForY = (y) => SHORT + (y - 0.6) / 13.2 * (OVER - SHORT);
@@ -233,7 +235,8 @@ export class Game {
         }
       }
     } else if (st === 'after') {
-      const wait = Math.max(1.2, ...this.copEnter.map((t, i) => (i < this.copsOn ? t + 1.3 - this.ts : 0)));
+      let wait = 1.2;
+      for (let i = 0; i < this.copsOn; i++) wait = Math.max(wait, this.copEnter[i] + 1.3 - this.ts);
       if (e > wait) {
         if (this.ammo <= 0) { this.loseT = T; this.set('lose'); this.hud.say('PLUS DE GRENADES…', '', T, 2.5, 'bad'); this.audio.siren(3); }
         else this.set('aimX');
@@ -370,7 +373,7 @@ export class Game {
         const s = i ? -1 : 1, k = Math.max(0, boom - 0.5);
         c.group.visible = true; c.shield.visible = false;
         c.group.position.set(s * (3 + k * 1.5), 0, ZC - 0.5 - k * k * 1.5 - k * 3); c.group.rotation.y = Math.PI + s * 0.3;
-        c.pose({ ...NONE, run: sm(0, 0.8, boom), ph: T * 11 + s, fear: 1 - sm(2, 3, boom) * 0.3 });
+        c.pose(copPose(0, sm(0, 0.8, boom), T * 11 + s, 0, 1 - sm(2, 3, boom) * 0.3, 0, 0));
         this.blob.add(c.group.position.x, c.group.position.z, 2);
       });
       return;
@@ -383,7 +386,7 @@ export class Game {
         c.group.visible = true; c.shield.visible = false;
         c.group.position.set(lp(s * 7, px + s * 1.4, k), 0, lp(Z0 + 5, pz - 0.2, k));
         c.group.rotation.y = lp(Math.PI, Math.PI + s * 1.2, sm(1, 1.6, a)) + Math.PI * drag * 0;
-        c.pose({ ...NONE, walk: (1 - sm(1.3, 1.5, a)) + drag * 0.8, ph: T * 6 + s, back: drag, reach: sm(1.2, 1.8, a) });
+        c.pose(copPose((1 - sm(1.3, 1.5, a)) + drag * 0.8, 0, T * 6 + s, 0, 0, sm(1.2, 1.8, a), drag));
         this.blob.add(c.group.position.x, c.group.position.z, 2);
       });
       return;
@@ -397,7 +400,7 @@ export class Game {
       c.group.position.set(x, 0, ZC + 0.85);
       c.group.rotation.y = Math.PI;
       const vx = entering ? 1 : Math.abs(Math.cos(T * (i ? 1.05 : 0.75)));
-      c.pose({ ...NONE, walk: 0.35 + 0.5 * vx, ph: T * 6 + i * 2, hold: 1 });
+      c.pose(copPose(0.35 + 0.5 * vx, 0, T * 6 + i * 2, 1, 0, 0, 0));
       this.blob.add(x, ZC + 0.85, 2.2);
     }
   }

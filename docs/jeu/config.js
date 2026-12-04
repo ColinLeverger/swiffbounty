@@ -5,7 +5,7 @@ export const PRESAVE_URL = 'https://example.com/PRESAVE-URL-A-REMPLACER';
 
 export const TITLE = "Police Won't Stop Me";
 export const SITE_URL = '../';
-export const SHARE_URL = 'https://swiffbounty.fr/jeu/';
+export const SHARE_URL = 'https://swiffbounty.com/jeu/'; // where the game will live once linked from the site
 
 export const ASSETS = {
   music: '../assets/audio/police-wont-stop-me.mp3',
