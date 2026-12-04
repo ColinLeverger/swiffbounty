@@ -1,10 +1,15 @@
 // Level 2 "La campagne": a field by day. Grass with tufts and flowers, a dirt
 // path to the wall and a cross road for the cops, trees, hay bales, fences, a
 // barn, hills, cows and hens. Everything repeated is instanced; each animal
-// is one skinned mesh.
+// is one skinned mesh. Level 2's own rules show here: a windsock and grass that
+// sway with the wind, and two cows that wander across the path in front of the
+// player (they can stand in the way of a low shot; nothing happens to them).
 import * as THREE from 'three';
 import { toon, mergeParts, M4, rig } from './toon.js';
-import { sm } from './avatar.js';
+import { sm, lp } from './avatar.js';
+
+export const ZLANE = -11.6; // the path the wandering cows cross, between the player and the cops
+export const COW_HW = 1.6, COW_H = 2.6; // a crossing cow's half width (side on) and height
 
 let sd = 31; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
 const onPath = (x, z) => Math.abs(x - Math.sin(z * 0.18) * 0.8) < 2.6 && z < 1 && z > -70 || Math.abs(z + 8.15) < 1.7 && Math.abs(x) < 40;
@@ -69,10 +74,35 @@ function trees() {
   return [trunk, crown];
 }
 
+// grass bends with the wind: the blade tips lean along x (uWind, world units per unit of height)
+export const WIND = { uWind: { value: 0 }, uT: { value: 0 } };
+function sway(m) {
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, WIND);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind, uT;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float ph = instanceMatrix[3].x * .7 + instanceMatrix[3].z * .5;
+        transformed.x += position.y * position.y * (uWind * (.8 + .35 * sin(uT * 3.1 + ph)) + .08 * sin(uT * 1.7 + ph));`);
+  };
+  m.customProgramCacheKey = () => 'sway';
+  return m;
+}
+
+// a windsock on a pole: orange and white stripes, the sock along +x from the pivot
+function windsock() {
+  const pole = new THREE.Mesh(mergeParts([[new THREE.CylinderGeometry(0.08, 0.1, 5.2, 6), 0xc9d1dd, M4(0, 2.6, 0)], [new THREE.SphereGeometry(0.14, 6, 4), 0xc9d1dd, M4(0, 5.25, 0)]]), toon({ vertexColors: true }));
+  const P = [];
+  for (let i = 0; i < 4; i++) P.push([new THREE.CylinderGeometry(0.42 - i * 0.07, 0.42 - (i + 1) * 0.07, 0.6, 10, 1, true), i % 2 ? 0xffffff : 0xff6a10, M4(0.3 + i * 0.6, 0, 0, 0, 0, Math.PI / 2)]);
+  const sock = new THREE.Mesh(mergeParts(P), toon({ vertexColors: true, side: THREE.DoubleSide }));
+  const pivot = new THREE.Group(); pivot.position.set(0, 5.0, 0); pivot.add(sock);
+  const g = new THREE.Group(); g.add(pole, pivot); g.position.set(-11.2, 0, -2.6);
+  return { g, pivot };
+}
+
 // grass tufts and flowers: instanced, scattered off the paths
 function tufts() {
   const blade = (rz, ry) => [new THREE.ConeGeometry(0.06, 0.55, 3), 0xffffff, M4(0, 0.27, 0, 0, ry, rz)];
-  const m = new THREE.InstancedMesh(mergeParts([blade(0, 0), blade(0.35, 1), blade(-0.35, 2), blade(0.2, 3.5)]), toon({ vertexColors: true }), 420);
+  const m = new THREE.InstancedMesh(mergeParts([blade(0, 0), blade(0.35, 1), blade(-0.35, 2), blade(0.2, 3.5)]), sway(toon({ vertexColors: true })), 420);
   const f = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.16, 0), toon({ color: 0xffffff }, { rim: 0.4 }), 160);
   const c = new THREE.Color(), FL = [0xffd21f, 0xffffff, 0xff3b5c, 0xa77bff, 0xff8fc8];
   let n = 0, nf = 0;
@@ -127,6 +157,8 @@ export class Country {
   constructor(scene) {
     const g = this.group = new THREE.Group(); g.visible = false; scene.add(g);
     g.add(ground(), scenery(), ...trees(), ...tufts());
+    this.sock = windsock(); g.add(this.sock.g);
+    this.wind = 0; this.lane = null;
     const mat = toon({ vertexColors: true }, { rim: 0.35 });
     const cowMake = [rig(cowParts(0xeeeae0, 0x141210), COW_J, COW_P, mat), rig(cowParts(0x8a4a22, 0xe8dcc4), COW_J, COW_P, mat)];
     const henMake = [0xf3efe6, 0xa8561e, 0x2a201c].map((c) => rig(henParts(c), HEN_J, HEN_P, mat));
@@ -134,15 +166,38 @@ export class Country {
     this.hens = HENS.map((q, i) => { const r = henMake[i % 3](); r.q = q; g.add(r.mesh); return r; });
   }
 
+  // the crossing cows: on (acts 1 to 3 of level 2), rnd: the run's seeded PRNG, speed: walking speed
+  setLane(on, rnd = Math.random, speed = 1.1) {
+    this.lane = on ? [0, 1].map(() => ({ w: speed / 52 * (0.85 + rnd() * 0.3), ph: rnd() })) : null;
+  }
+  // x of crossing cow i at T and its walking direction (+1 toward +x): a slow back and forth
+  // across the path, easing to a graze at each end
+  laneX(i, T) {
+    const l = this.lane[i], u = T * l.w + l.ph + i * 0.5, f = u - Math.floor(u), tw = f < 0.5 ? f * 2 : 2 - f * 2;
+    return [lp(-13, 13, sm(0, 1, tw)), f < 0.5 ? 1 : -1, Math.min(tw, 1 - tw)];
+  }
+
   update(T) {
-    for (const c of this.cows) {
-      const q = c.q, w = T * 0.22 + q.ph, v = Math.cos(w), walk = sm(0.15, 0.5, Math.abs(v)), m = c.mesh, b = c.bones;
+    // wind: grass and windsock (the sock points downwind and droops when the wind drops)
+    WIND.uWind.value = this.wind * 0.12; WIND.uT.value = T;
+    const ws = Math.min(1, Math.abs(this.wind) / 2.8);
+    this.sock.pivot.rotation.set(Math.sin(T * 11) * 0.12 * ws, this.wind >= 0 ? 0 : Math.PI, -(1 - ws) * 1.2 + Math.sin(T * 7.3) * 0.05);
+    this.cows.forEach((c, i) => {
+      const q = c.q, m = c.mesh, b = c.bones;
+      if (this.lane && i < this.lane.length) { // crossing the path, side on
+        const [x, dir, end] = this.laneX(i, T), walk = sm(0.02, 0.08, end);
+        m.position.set(x, 0, ZLANE + i * 0.5); m.rotation.y = dir * Math.PI / 2; m.scale.setScalar(0.82);
+        [0, Math.PI, Math.PI, 0].forEach((o, j) => { b[3 + j].rotation.x = Math.sin(T * 3.4 + o) * 0.35 * walk; });
+        b[1].rotation.x = (1 - walk) * 0.95; b[2].rotation.z = Math.sin(T * 2.2 + q.ph) * 0.3;
+        return;
+      }
+      const w = T * 0.22 + q.ph, v = Math.cos(w), walk = sm(0.15, 0.5, Math.abs(v));
       m.position.set(q.x + Math.sin(w * 0.7) * 0.5, 0, q.z + Math.sin(w) * q.a);
       m.rotation.y = (v > 0 ? 0 : Math.PI) + Math.sin(q.ph * 7) * 0.5; m.scale.setScalar(0.82);
       [0, Math.PI, Math.PI, 0].forEach((o, i) => { b[3 + i].rotation.x = Math.sin(T * 3.4 + o) * 0.35 * walk; });
       b[1].rotation.x = (1 - walk) * 0.95 + Math.sin(T * 5 + q.ph) * 0.05 * (1 - walk); // grazing
       b[2].rotation.z = Math.sin(T * 2.2 + q.ph) * 0.3;
-    }
+    });
     this.hens.forEach((h, i) => {
       const q = h.q, w = T * (0.55 + (i % 3) * 0.09) + q.ph, v = Math.cos(w), walk = sm(0.2, 0.6, Math.abs(v)), m = h.mesh, b = h.bones;
       m.position.set(q.x + Math.sin(w) * 1.35, Math.abs(Math.sin(T * 9 + i)) * 0.05 * walk, q.z + Math.sin(w * 0.6 + i) * 0.5);

@@ -1,4 +1,4 @@
-// DOM HUD: ammo, act bar, word chips, messages, meter, screens, share image.
+// DOM HUD: ammo, act bar, word chips, messages, floating damage numbers, wind, screens, share image.
 import { TITLE, PRESAVE_URL, SHARE_URL } from './config.js';
 
 const $ = (id) => document.getElementById(id);
@@ -8,8 +8,10 @@ export class Hud {
   constructor() {
     this.ammoEl = $('ammo'); this.ammoN = $('ammon'); this.ammoIcon = $('ammoi'); this.hp = $('hpfill'); this.lbl = $('lbl'); this.sc = $('sc');
     this.box = $('say'); this.msg = $('msg'); this.sub = $('sub'); this.tip = $('tip');
-    this.meter = $('meter'); this.pk = $('pk'); this.beatEl = $('beat'); this.onbeat = $('onbeat'); this.chips = [...document.querySelectorAll('#words .chip')];
-    this.words = $('words'); this.ticks = [...document.querySelectorAll('#meter .tick')];
+    this.beatEl = $('beat'); this.onbeat = $('onbeat'); this.chips = [...document.querySelectorAll('#words .chip')];
+    this.words = $('words'); this.windEl = $('wind'); this.windArrows = $('windar');
+    // floating damage numbers: a small pool of divs, each following a world point
+    this.pops = [...document.querySelectorAll('#pops div')].map((el) => ({ el, t: -9, p: { x: 0, y: 0, z: 0 } }));
     this.top = $('top'); this.streakEl = $('streak'); this.pips = [...document.querySelectorAll('#streak i')]; this.mult = $('mult');
     this.last = {}; this.msgUntil = 0;
   }
@@ -38,11 +40,34 @@ export class Hud {
   }
   tick(T) { if (this.msgUntil && T > this.msgUntil) { this.msgUntil = 0; this.box.className = 'h'; } }
   setTip(t) { this.set('tip', t, (v) => { this.tip.textContent = fr(v); this.tip.classList.toggle('show', !!v); }); }
-  setMeter(show, g, words) {
-    this.set('meterShow', show, (s) => this.meter.classList.toggle('show', s));
-    if (!show) return;
-    this.pk.style.bottom = (g * 100).toFixed(1) + '%';
-    for (let i = 0; i < 3; i++) this.set('tick' + i, words[i].g.toFixed(3) + (words[i].hp > 0), () => { this.ticks[i].style.bottom = (words[i].g * 100) + '%'; this.ticks[i].style.display = words[i].hp > 0 ? '' : 'none'; });
+  // level 2 wind: k in -1..1 (sign = direction in the world, +x shows on the left of the screen), null hides it
+  wind(k) {
+    this.set('windOn', k !== null, (on) => this.windEl.classList.toggle('show', on));
+    if (k === null) return;
+    const n = Math.abs(k) < 0.12 ? 0 : Math.abs(k) < 0.45 ? 1 : Math.abs(k) < 0.8 ? 2 : 3;
+    this.set('windK', n * Math.sign(k), (v) => { this.windArrows.textContent = v === 0 ? '·' : (v > 0 ? '←' : '→').repeat(Math.abs(v)); });
+  }
+  // a damage number at world point p (copied): kind '' | 'crit' | 'small'; love mode: pink, with a heart
+  pop(p, text, kind, love, T) {
+    const o = this.pops.reduce((a, b) => (b.t < a.t ? b : a));
+    o.t = T; o.p.x = p.x; o.p.y = p.y; o.p.z = p.z;
+    o.el.textContent = love ? text + ' 💗' : text;
+    o.el.className = 'display stroke show ' + kind + (love ? ' love' : '');
+  }
+  hidePop(o) { o.t = -9; o.el.classList.remove('show'); o.el.style.opacity = '0'; }
+  // a new round: run time restarts at 0, so old numbers must not come back
+  clearPops() { for (const o of this.pops) this.hidePop(o); }
+  // per frame: move the live numbers up from their point and fade them; project(p) -> {x, y} or null
+  tickPops(T, project) {
+    for (const o of this.pops) {
+      const a = T - o.t;
+      if (a > 0.95 || a < 0) { if (o.t > -9) this.hidePop(o); continue; }
+      const s = project(o.p);
+      if (!s) continue;
+      const k = Math.min(1, a / 0.12);
+      o.el.style.transform = `translate(${s.x.toFixed(1)}px, ${(s.y - 30 - a * 70).toFixed(1)}px) translate(-50%, -50%) scale(${(1.6 - 0.6 * k).toFixed(2)})`;
+      o.el.style.opacity = (1 - Math.max(0, (a - 0.6) / 0.35)).toFixed(2);
+    }
   }
   beat() {
     this.beatEl.animate?.([{ transform: 'scale(1.35)', opacity: 1 }, { transform: 'scale(1)', opacity: 0.55 }], { duration: 260, easing: 'ease-out' });

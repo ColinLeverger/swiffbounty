@@ -1,11 +1,11 @@
-// Wiring: game loop, input (tap to aim, tap to swat), screens, mode and level
-// choice, end-screen actions, test hooks.
+// Wiring: game loop, input (tap where you throw, tap to swat), screens, mode,
+// level and difficulty choice, end-screen actions, test hooks.
 import { Game } from './game.js';
 import { Audio } from './audio.js';
 import { Hud, shareImage, share, fr } from './hud.js';
-import { TITLE, RULES, SHARE_URL, STORAGE_KEY } from './config.js';
+import { TITLE, SHARE_URL, STORAGE_KEY, DIFFS } from './config.js';
 import { THEME_IDS } from './theme.js';
-import { readChallenge, challengeUrl, cleanName, cleanLevel, NAME_MAX } from './challenge.js';
+import { readChallenge, challengeUrl, cleanName, cleanLevel, cleanDiff, NAME_MAX } from './challenge.js';
 import { pref } from './prefs.js';
 import { toScreen } from './pick.js';
 import { today } from './seed.js';
@@ -17,6 +17,7 @@ const namePref = pref(STORAGE_KEY + '-name', '');
 const modePref = pref(STORAGE_KEY + '-mode', 'grenade', THEME_IDS);
 const levelPref = pref(STORAGE_KEY + '-level', '1', ['1', '2']);
 const unlockPref = pref(STORAGE_KEY + '-n2', '', ['1']); // level 2 opens after winning level 1 once
+const diffPref = pref(STORAGE_KEY + '-diff', 'normal', DIFFS); // "Difficile" is opt-in, never locked
 
 export async function start(assets) {
   const audio = new Audio(assets.musicUrl);
@@ -59,6 +60,13 @@ export async function start(assets) {
       b.title = locked ? 'Gagne le niveau 1 pour l’ouvrir' : '';
     }
   };
+  // difficulty: a challenge link plays the friend's difficulty
+  const applyDiff = (d) => {
+    d = cleanDiff(d); diffPref.set(d); game.setDiff(d);
+    for (const b of document.querySelectorAll('[data-diff]')) b.setAttribute('aria-pressed', String(b.dataset.diff === d));
+  };
+  for (const b of document.querySelectorAll('[data-diff]')) b.addEventListener('click', () => applyDiff(b.dataset.diff));
+  applyDiff(ch ? ch.diff : diffPref.get());
   for (const b of document.querySelectorAll('[data-mode]')) b.addEventListener('click', () => applyMode(b.dataset.mode));
   for (const b of document.querySelectorAll('[data-level]')) b.addEventListener('click', () => applyLevel(+b.dataset.level));
   applyMode(modePref.get()); applyLevel(level);
@@ -68,8 +76,8 @@ export async function start(assets) {
   game.onEnd = (won) => {
     const th = game.theme;
     if (won && level === 1) { unlockPref.set('1'); applyLevel(1); }
-    $('et').textContent = fr(won ? th.winTitle : game.act === 4 ? 'LE PATRON T’A EU…' : 'LE MUR TIENT ENCORE…');
-    $('ep').textContent = fr(won ? th.winText(game.shots) : game.act === 4 ? `Plus de ${th.ammo} : il a tout gardé. Retente ta chance !` : th.loseText);
+    $('et').textContent = fr(won ? game.bw(th.winTitle) : game.act === 4 ? `${game.boss.V.name} T’A EU…` : 'LE MUR TIENT ENCORE…');
+    $('ep').textContent = fr(won ? game.bw(th.winText(game.shots)) : game.act === 4 ? `Plus de ${th.ammo} : il a tout gardé. Retente ta chance !` : th.loseText);
     $('es').textContent = game.score.toLocaleString('fr-FR');
     $('eb').textContent = fr(game.best.toLocaleString('fr-FR') + (game.newBest && game.score > 0 ? ' · nouveau record !' : ''));
     $('end').classList.toggle('won', won);
@@ -83,7 +91,7 @@ export async function start(assets) {
     hud.playing(false);
     shot = game.snapshot();
     $('share').disabled = false;
-    endShown = { won, headline: won ? th.winTitle : 'LE MUR A TENU…' };
+    endShown = { won, headline: won ? game.bw(th.winTitle) : 'LE MUR A TENU…' };
   };
 
   const go = () => {
@@ -101,7 +109,7 @@ export async function start(assets) {
   $('share').addEventListener('click', async () => {
     $('share').disabled = true;
     try {
-      const url = challengeUrl(SHARE_URL, game.seed, game.score, myName, level);
+      const url = challengeUrl(SHARE_URL, game.seed, game.score, myName, level, game.diff);
       const blob = await shareImage(shot, assets.logo, game.score, endShown ? endShown.headline : '', longDate(game.seed));
       const r = await share(blob, game.score, url, longDate(game.seed));
       if (r === 'downloaded') $('share').textContent = 'Image enregistrée';
@@ -117,10 +125,12 @@ export async function start(assets) {
     e.currentTarget.blur();
   });
 
-  // tap anywhere on the play area; a tap on a luxury item in flight destroys it and does not aim. Space / Enter aim only.
-  $('v').addEventListener('pointerdown', (e) => { if (e.button > 0) return; e.preventDefault(); if (!game.swat(e.clientX, e.clientY)) game.tap(); });
+  // tap where you throw; a tap on a luxury item in flight destroys it and throws nothing.
+  // The mouse moves the reticle; Space / Enter throw at the reticle.
+  $('v').addEventListener('pointerdown', (e) => { if (e.button > 0) return; e.preventDefault(); if (!game.swat(e.clientX, e.clientY)) game.tapAt(e.clientX, e.clientY); });
+  $('v').addEventListener('pointermove', (e) => game.hover(e.clientX, e.clientY));
   addEventListener('keydown', (e) => {
-    if ((e.code === 'Space' || e.code === 'Enter') && !/^(BUTTON|A|INPUT)$/.test(e.target.tagName)) { e.preventDefault(); if (!e.repeat) game.tap(); }
+    if ((e.code === 'Space' || e.code === 'Enter') && !/^(BUTTON|A|INPUT)$/.test(e.target.tagName)) { e.preventDefault(); if (!e.repeat && game.hoverS) game.tapAt(...game.hoverS); }
   });
   addEventListener('resize', () => game.resize());
 
@@ -142,35 +152,40 @@ export async function start(assets) {
   // Headless driving (same shape as V1's hooks)
   window.test = {
     game,
-    reset(mode, lvl) { manual = true; audio.forceVirtual = true; if (mode) applyMode(mode); if (lvl) applyLevel(lvl); $('start').hidden = true; $('end').hidden = true; hud.playing(true); game.newRound(true); },
+    reset(mode, lvl, diff) { manual = true; audio.forceVirtual = true; if (mode) applyMode(mode); if (lvl) applyLevel(lvl); if (diff) applyDiff(diff); $('start').hidden = true; $('end').hidden = true; hud.playing(true); game.newRound(true); },
     step(s, draw = true) { manual = true; const n = Math.max(1, Math.round(s / 0.016)); for (let i = 0; i < n; i++) game.update(0.016); if (draw) game.draw(0.016, s); },
     smash(id) { const it = game.boss.items.find((o) => o.on && o.id === id); if (it) game.smash(it); return !!it; },
-    tap: () => game.tap(),
-    aim: (x, y, ob) => game.aim(x, y, ob),
+    // throw toward (x, y) on the act's plane; off = seconds off the beat (0 = on it, undefined = the clock)
+    throwAt: (x, y, off) => game.throwAt(x, y, off),
     jump: (act) => game.jump(act),
     // the boss: force a throw now / the super attack now
     throwNow() { game.boss.thr = 0; },
     chargeNow() { game.boss.next = 0; },
+    // screen position (CSS px) of a world point; where each shot in flight ends (the wall plane, or the ground when short)
+    screenOf: (x, y, z) => toScreen(game.camera, game._v3.clone().set(x, y, z), game._v2),
+    flights: () => game.balls.filter((b) => b.on).map((b) => { const e = game.ballPos(b, b.short ? b.land : 1, game._v2.clone()); return { x: e.x, y: e.y, z: e.z, bx: b.x, by: b.y }; }),
     // screen positions (CSS px) of the luxury items in flight
     items: () => { const n = game.boss.livePoints(); return game.boss.live.slice(0, n).map((it, i) => ({ id: it.id, u: it.u, ...toScreen(game.camera, game.boss.pts[i], game._v3) })); },
-    // current aims [x, g] for test.aim: a weak spot, a hanging camera, the shield of a wall cop (it blocks)
-    // (each predicts where the target will be when the shot gets there: swing + flight)
-    spotAim(i) { game.boss.spot(i, game.T + 1.44, game._v3); return [game._v3.x, game.targets()[i].g]; },
-    camAim(i) { const g = game.targets()[i].g, p = game.heli.camAt(i, game.T + 1.4); return [p.x / 0.945, g]; },
+    // current aims [x, y] for test.throwAt: a weak spot, a hanging camera or drone, the shield of a wall cop
+    // (it blocks). Each predicts where the target will be when the shot gets there (the flight).
+    spotAim(i, lead = 1) { game.boss.spot(i, game.T + lead, game._v3); return [game._v3.x, game._v3.y]; },
+    camAim(i, lead = 0.945) { const p = game.heli.camAt(i, game.T + lead); return [p.x, p.y]; },
     // a high shot that lands on the wall right behind cop i (it clears his shield): love-mode contagion
-    nearAim(i) { const T0 = game.T; game.T += 1.44; const x = game.copX(i); game.T = T0; return [x, 0.62]; },
-    shieldAim(i) { const T0 = game.T; game.T += 0.85; const x = game.copX(i); game.T = T0; return [x / 0.41, 0.26]; },
+    nearAim(i) { const T0 = game.T; game.T += 1; const x = game.copX(i); game.T = T0; return [x, 9.5]; },
+    shieldAim(i) { const T0 = game.T; game.T += 0.41; const x = game.copX(i); game.T = T0; return [x / 0.41, 2]; },
+    // a low shot that meets crossing cow i on level 2 (the shot crosses her path ~0.23 s after the throw)
+    cowAim(i) { const x = game.world.country.laneX(i, game.T + 0.233)[0]; return [x / 0.233, 2]; },
     unlocked, theme: () => game.theme.id, level: () => level,
     levelButton: () => { const b = document.querySelector('[data-level="2"]'); return { disabled: b.disabled, text: b.textContent }; },
     state: () => ({
       st: game.st, act: game.act, hp: game.hp, ammo: game.ammo, score: game.score, shots: game.shots, cops: game.copsOn, blocks: game.blocks, warm: game.warm.map((t) => game.T - t < 1.2),
       // each wall cop on duty: standing (upright, not leaving) with his shield up
-      copStand: game.cops.map((c) => c.group.visible && c.shield.visible && c.group.rotation.x === 0), tx: game.tx, ty: game.ty, T: game.T,
-      words: game.wall.words.map((w) => ({ text: w.text, y: w.y, w: w.w, hp: w.hp, hits: w.hits, mx: w.mx, g: w.g })),
-      camHit: game.camHit.map((t) => t >= 0), boss: game.boss.on ? { hp: game.boss.hp, spots: game.boss.t.slice(), suck: game.boss.suck, items: game.boss.items.filter((i) => i.on).length, log: game.boss.log.slice(), gone: game.boss.gone.map((t) => t >= 0) } : null,
+      copStand: game.cops.map((c) => c.group.visible && c.shield.visible && c.group.rotation.x === 0), T: game.T, diff: game.diff, cowBlocks: game.cowBlocks, wind: game.wind, cows: game.cowXs(),
+      words: game.wall.words.map((w) => ({ text: w.text, y: w.y, w: w.w, hp: w.hp, hits: w.hits, mx: w.mx })),
+      camHit: game.camHit.map((t) => t >= 0), boss: game.boss.on ? { hp: game.boss.hp, spots: game.boss.t.slice(), suck: game.boss.suck, items: game.boss.items.filter((i) => i.on).length, log: game.boss.log.slice(), gone: game.boss.gone.map((t) => t >= 0), lost: game.boss.lost.slice(), phase: game.boss.phase, max: game.boss.max, name: game.boss.V.name } : null,
       inFlight: game.inFlight(), chain: game.chain, level: game.level_(), filterHz: Math.round(audio.filterHz()),
       seed: game.seed, copP: game.copP.map((c) => [c.w, c.ph, c.amp].map((v) => +v.toFixed(4))), ph: game.wall.words.map((w) => +w.ph.toFixed(4)),
-      calls: game.renderer.info.render.calls, tris: game.renderer.info.render.triangles, shown: game.shown, title: TITLE, ammoStart: RULES.grenades,
+      calls: game.renderer.info.render.calls, tris: game.renderer.info.render.triangles, shown: game.shown, title: TITLE, ammoStart: game.R.grenades, record: game.recordKey, drones: game.heli.drones,
     }),
   };
 }
