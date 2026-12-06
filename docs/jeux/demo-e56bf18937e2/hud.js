@@ -1,5 +1,5 @@
-// DOM HUD: ammo, act bar, word chips, messages, floating damage numbers, wind, screens, share image.
-import { TITLE, PRESAVE_URL, SHARE_URL } from './config.js?v=58c5ee9bdc';
+// DOM HUD: ammo, act bar, word chips, messages, height gauge, floating damage numbers, wind, screens, share image.
+import { TITLE, PRESAVE_URL, SHARE_URL } from './config.js?v=c5ad442da2';
 
 const $ = (id) => document.getElementById(id);
 // French typography: no line break before ! ? : ;
@@ -10,6 +10,7 @@ export class Hud {
     this.box = $('say'); this.msg = $('msg'); this.sub = $('sub'); this.tip = $('tip');
     this.beatEl = $('beat'); this.onbeat = $('onbeat'); this.chips = [...document.querySelectorAll('#words .chip')];
     this.words = $('words'); this.windEl = $('wind'); this.windArrows = $('windar');
+    this.meter = $('meter'); this.pk = $('pk'); this.ticks = [...document.querySelectorAll('#meter .tick')];
     // floating damage numbers: a small pool of divs, each following a world point
     this.pops = [...document.querySelectorAll('#pops div')].map((el) => ({ el, t: -9, p: { x: 0, y: 0, z: 0 } }));
     this.top = $('top'); this.streakEl = $('streak'); this.pips = [...document.querySelectorAll('#streak i')]; this.mult = $('mult');
@@ -40,6 +41,13 @@ export class Hud {
   }
   tick(T) { if (this.msgUntil && T > this.msgUntil) { this.msgUntil = 0; this.box.className = 'h'; } }
   setTip(t) { this.set('tip', t, (v) => { this.tip.textContent = fr(v); this.tip.classList.toggle('show', !!v); }); }
+  // Normal aim, height gauge: g 0-1 is the cursor, tg the targets' heights ({ g, hp > 0 = live }); null hides it
+  setMeter(show, g, tg) {
+    this.set('meterShow', show, (s) => this.meter.classList.toggle('show', s));
+    if (!show) return;
+    this.pk.style.bottom = (g * 100).toFixed(1) + '%';
+    for (let i = 0; i < 3; i++) this.set('tick' + i, tg[i].hp > 0 ? tg[i].g.toFixed(3) : 'off', (v) => { this.ticks[i].style.display = v === 'off' ? 'none' : ''; if (v !== 'off') this.ticks[i].style.bottom = (+v * 100) + '%'; });
+  }
   // level 2 wind: k in -1..1 (sign = direction in the world, +x shows on the left of the screen), null hides it
   wind(k) {
     this.set('windOn', k !== null, (on) => this.windEl.classList.toggle('show', on));

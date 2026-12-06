@@ -1,14 +1,14 @@
 // Wiring: game loop, input (tap where you throw, tap to swat), screens, mode,
-// level and difficulty choice, end-screen actions, test hooks.
-import { Game } from './game.js?v=58c5ee9bdc';
-import { Audio } from './audio.js?v=58c5ee9bdc';
-import { Hud, shareImage, share, fr } from './hud.js?v=58c5ee9bdc';
-import { TITLE, SHARE_URL, STORAGE_KEY, DIFFS } from './config.js?v=58c5ee9bdc';
-import { THEME_IDS } from './theme.js?v=58c5ee9bdc';
-import { readChallenge, challengeUrl, cleanName, cleanLevel, cleanDiff, NAME_MAX } from './challenge.js?v=58c5ee9bdc';
-import { pref } from './prefs.js?v=58c5ee9bdc';
-import { toScreen } from './pick.js?v=58c5ee9bdc';
-import { today } from './seed.js?v=58c5ee9bdc';
+// level and difficulty (aim) choice, end-screen actions, test hooks.
+import { Game } from './game.js?v=c5ad442da2';
+import { Audio } from './audio.js?v=c5ad442da2';
+import { Hud, shareImage, share, fr } from './hud.js?v=c5ad442da2';
+import { TITLE, SHARE_URL, STORAGE_KEY, DIFFS } from './config.js?v=c5ad442da2';
+import { THEME_IDS } from './theme.js?v=c5ad442da2';
+import { readChallenge, challengeUrl, cleanName, cleanLevel, cleanDiff, NAME_MAX } from './challenge.js?v=c5ad442da2';
+import { pref } from './prefs.js?v=c5ad442da2';
+import { toScreen } from './pick.js?v=c5ad442da2';
+import { today } from './seed.js?v=c5ad442da2';
 
 const $ = (id) => document.getElementById(id);
 const pts = (n) => n.toLocaleString('fr-FR');
@@ -17,7 +17,12 @@ const namePref = pref(STORAGE_KEY + '-name', '');
 const modePref = pref(STORAGE_KEY + '-mode', 'grenade', THEME_IDS);
 const levelPref = pref(STORAGE_KEY + '-level', '1', ['1', '2']);
 const unlockPref = pref(STORAGE_KEY + '-n2', '', ['1']); // level 2 opens after winning level 1 once
-const diffPref = pref(STORAGE_KEY + '-diff', 'normal', DIFFS); // "Difficile" is opt-in, never locked
+const diffPref = pref(STORAGE_KEY + '-diff', 'normal', DIFFS); // Simple / Normal (meters), never locked
+// how to play, per difficulty (the start screen)
+const HOWTO = {
+  simple: '<b>Touche là où tu lances.</b> Pile sur le temps, ça part droit et la série monte jusqu’à <b>×3</b>. Contre le patron, <b>touche ses objets</b> en vol.',
+  normal: '<b>1<sup>er</sup> toucher</b> : la direction. <b>2<sup>e</sup></b> : la hauteur. Tape sur le temps : la série monte jusqu’à <b>×3</b>. Contre le patron, <b>touche ses objets</b> en vol.',
+};
 
 export async function start(assets) {
   const audio = new Audio(assets.musicUrl);
@@ -60,10 +65,12 @@ export async function start(assets) {
       b.title = locked ? 'Gagne le niveau 1 pour l’ouvrir' : '';
     }
   };
-  // difficulty: a challenge link plays the friend's difficulty
+  // difficulty: a challenge link plays the friend's difficulty (one that is switched off plays Normal)
   const applyDiff = (d) => {
-    d = cleanDiff(d); diffPref.set(d); game.setDiff(d);
-    for (const b of document.querySelectorAll('[data-diff]')) b.setAttribute('aria-pressed', String(b.dataset.diff === d));
+    d = cleanDiff(d); if (!DIFFS.includes(d)) d = 'normal';
+    diffPref.set(d); game.setDiff(d);
+    $('howto').innerHTML = HOWTO[d] || HOWTO.normal;
+    for (const b of document.querySelectorAll('[data-diff]')) { b.hidden = !DIFFS.includes(b.dataset.diff); b.setAttribute('aria-pressed', String(b.dataset.diff === d)); }
   };
   for (const b of document.querySelectorAll('[data-diff]')) b.addEventListener('click', () => applyDiff(b.dataset.diff));
   applyDiff(ch ? ch.diff : diffPref.get());
@@ -125,12 +132,13 @@ export async function start(assets) {
     e.currentTarget.blur();
   });
 
-  // tap where you throw; a tap on a luxury item in flight destroys it and throws nothing.
-  // The mouse moves the reticle; Space / Enter throw at the reticle.
+  // Normal: a tap locks the laser, then the gauge. Simple: tap where you throw; the mouse moves
+  // the reticle. A tap on a luxury item in flight destroys it and does nothing else.
+  // Space / Enter: the next lock (Normal) or a throw at the reticle (Simple).
   $('v').addEventListener('pointerdown', (e) => { if (e.button > 0) return; e.preventDefault(); if (!game.swat(e.clientX, e.clientY)) game.tapAt(e.clientX, e.clientY); });
   $('v').addEventListener('pointermove', (e) => game.hover(e.clientX, e.clientY));
   addEventListener('keydown', (e) => {
-    if ((e.code === 'Space' || e.code === 'Enter') && !/^(BUTTON|A|INPUT)$/.test(e.target.tagName)) { e.preventDefault(); if (!e.repeat && game.hoverS) game.tapAt(...game.hoverS); }
+    if ((e.code === 'Space' || e.code === 'Enter') && !/^(BUTTON|A|INPUT)$/.test(e.target.tagName)) { e.preventDefault(); if (!e.repeat && (game.meter || game.hoverS)) game.tapAt(...(game.hoverS || [0, 0])); }
   });
   addEventListener('resize', () => game.resize());
 
@@ -157,6 +165,9 @@ export async function start(assets) {
     smash(id) { const it = game.boss.items.find((o) => o.on && o.id === id); if (it) game.smash(it); return !!it; },
     // throw toward (x, y) on the act's plane; off = seconds off the beat (0 = on it, undefined = the clock)
     throwAt: (x, y, off) => game.throwAt(x, y, off),
+    // Normal: lock both meters at plane point (x, y) (y < 0.6: short), both on the beat or not; tap() = one real lock
+    lockAt: (x, y, ob) => game.lockAt(x, y, ob),
+    tap: () => game.tap(),
     jump: (act) => game.jump(act),
     // the boss: force a throw now / the super attack now
     throwNow() { game.boss.thr = 0; },
@@ -185,7 +196,8 @@ export async function start(assets) {
       camHit: game.camHit.map((t) => t >= 0), boss: game.boss.on ? { hp: game.boss.hp, spots: game.boss.t.slice(), suck: game.boss.suck, items: game.boss.items.filter((i) => i.on).length, log: game.boss.log.slice(), gone: game.boss.gone.map((t) => t >= 0), lost: game.boss.lost.slice(), phase: game.boss.phase, max: game.boss.max, name: game.boss.V.name } : null,
       inFlight: game.inFlight(), chain: game.chain, level: game.level_(), filterHz: Math.round(audio.filterHz()),
       seed: game.seed, copP: game.copP.map((c) => [c.w, c.ph, c.amp].map((v) => +v.toFixed(4))), ph: game.wall.words.map((w) => +w.ph.toFixed(4)),
-      calls: game.renderer.info.render.calls, tris: game.renderer.info.render.triangles, shown: game.shown, title: TITLE, ammoStart: game.R.grenades, record: game.recordKey, drones: game.heli.drones,
+      calls: game.renderer.info.render.calls, tris: game.renderer.info.render.triangles, shown: game.shown, title: TITLE, ammoStart: game.R.grenades, record: game.recordKey, drones: game.heli.drones, meter: game.meter,
+      gauge: getComputedStyle(document.getElementById('meter')).opacity,
     }),
   };
 }

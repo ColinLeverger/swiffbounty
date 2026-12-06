@@ -2,7 +2,7 @@
 project: swiffbounty
 type: plan
 status: current
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Release games: six songs, six games
@@ -17,7 +17,7 @@ then build game 2 on the same engine.
 
 | # | Song | Game | Folder | State |
 |---|------|------|--------|-------|
-| 1 | Police Won't Stop Me | Burst the wall, smash the surveillance cameras, then ruin the boss "LE PATRON" (tap where you throw, beat timing as precision, words as targets, on-beat streak that opens the music, mode amour or grenade, 2 levels with their own rules, Normal or Difficile, daily wall, challenge links) | `docs/jeux/demo-e56bf18937e2/` | Unlisted demo, placeholder music |
+| 1 | Police Won't Stop Me | Burst the wall, smash the surveillance cameras, then ruin the boss "LE PATRON" (Normal: two beat-locked meters, Simple: tap where you throw, words as targets, on-beat streak that opens the music, mode amour or grenade, 2 levels with their own rules, daily wall, challenge links) | `docs/jeux/demo-e56bf18937e2/` | Unlisted demo, placeholder music |
 | 2 | TBD | TBD | — | — |
 | 3 | TBD | TBD | — | — |
 | 4 | TBD | TBD | — | — |
@@ -111,6 +111,9 @@ engine before a second game exists would be guessing its needs.
 - 2026-12-04: Normal level 2 gets 8 more starting ammo and 4 more for the drones
   (`RULES.l2`, zero in Difficile). The weak simulated player now wins 13/16, up from
   5/16. The demo badge moved below the word chips: it covered the third one on phones.
+- 2026-12-06: the client found tap aim too simple. Normal (the default) brings the two
+  meters back; tap aim stays as "Simple"; "Difficile" is hidden. See "Game 1: Simple and
+  Normal aim" below.
 
 ## Game 1: the artist's version, merged (2026-12-04)
 
@@ -232,7 +235,7 @@ stays too and reads "LE PATRON · PHASE n/3".
   "EXPROPRIATION". He loses his hat, then his watch. It is data in `boss.js`
   (`VARIANTS`), read by the same code as LE PATRON.
 
-**Difficulty: Normal (default) or Difficile 🔥.** Chosen on the start screen,
+**Difficulty: Normal (default) or Difficile 🔥** (Difficile hidden since 2026-12-06, see the next section). Chosen on the start screen,
 remembered, never locked. `HARD` in `config.js` is merged over `RULES`: more wall (240
 HP, 18 hits a word), more ammo to match, boss HP 140, faster items and charges, a tighter
 beat window, more drift, stronger wind, faster and smaller drones, faster cows. Each
@@ -255,7 +258,56 @@ Before this round the run lasted about 2 min 20 (138 to 148 s). Normal is now ab
 1 min in the simulation; a human who looks for the beat will take longer, which still
 fits in 1 min 30. Difficile has the old length.
 
+## Game 1: Simple and Normal aim (2026-12-06)
+
+The client found tap aim too simple. The owner decided: keep it as **Simple**, make
+**Normal** (the default) the old two-meter aim again, hide **Difficile 🔥**.
+
+- **Start screen:** one row, "Simple" / "Normal", Normal preselected and remembered.
+  The how-to line follows the choice. Difficile stays in the code: `HARD` and
+  `rulesFor` are untouched, and adding `'hard'` to `DIFFS` in `config.js` brings back
+  its button and its links (as the meters with HARD's numbers).
+- **Normal, the meters.** A laser sweeps sideways on the beat grid; a tap locks the
+  direction. A gauge then sweeps the height (the HUD bar on the right, gold ticks at the
+  targets' heights); a tap throws. Gauge low: a short throw; top: over the wall. A
+  meter cycle is 4 beats, 3 near the end of the wall or the boss (`sweepBeats`,
+  `fastAt`).
+- **The locked point goes through the same launch path as Simple.** It is a point on
+  the act's plane: the wall (and the boss behind it), or the cameras' plane in act 2.
+  Shields, cows, wind, drones, boss spots and hit-stop work unchanged. A cop is never
+  aimed at: a low lock in front of him meets his shield, which blocks, as in Simple.
+- **Beat timing in Normal.** Each lock on the beat feeds the streak and the music
+  filter, as in V1. A shot with both locks on the beat gets the on-beat damage. The
+  meters are the precision: a meter shot never drifts.
+- **Reach.** The laser sweeps ±7.4, plus the wind strength on level 2, so the player
+  can lead the wind. It covers the drones' whole range (8.7 against 8.2, checked by
+  `make smoke`).
+- **Same RULES for both,** no extra ammo. Each keeps its own record (`pwsm-record` for
+  Normal, `…-simple` for Simple) and its own daily seed. Challenge links carry it
+  (`&x=simple`; no `x`, or an old `x=hard`, plays Normal).
+- **Fixed on the way:** in Simple, an off-beat drift that pushed a shot below the wall
+  sent it to x = 0. It now keeps its drifted x.
+
+**Balance** (`node tools/smoke.mjs --balance 16`, 2026-12-06, same numbers for both).
+The Normal bot taps when the laser, then the gauge, crosses its target. Half the time
+(average) or a quarter (weak) it holds the tap for the nearest beat when the meter is
+within 0.9 of the target there.
+
+| Aim | Level | Average aim | Run (boss) | Ammo left on a win | Weak aim | Bad aim |
+|---|---|---|---|---|---|---|
+| Simple | 1 | 16/16 | 62 s (17 s) | 25.2 | 16/16, 85 s | 0/16 |
+| Simple | 2 | 16/16 | 66 s (16 s) | 35.8 | 15/16, 93 s | 0/16 |
+| Normal | 1 | 16/16 | 113 s (28 s) | 17.8 | 9/16, 130 s | 0/16 |
+| Normal | 2 | 16/16 | 115 s (30 s) | 27.4 | 10/16, 144 s | 0/16 |
+
+Normal is about twice as long as Simple, close to the old ~2 min 20. The weak player
+loses 7 of 16 on level 1, all of them against the boss.
+
 ## Open
+
+- **OPEN:** Normal is won 9/16 (level 1) and 10/16 (level 2) by the weak simulated
+  player, all level-1 losses at the boss. The owner chose the same numbers for both
+  aims; check with real players whether Normal needs more boss ammo.
 
 - **OPEN:** Difficile level 2 is won 9/16 by the average simulated player. That is the
   point of the mode, but check it with real players.

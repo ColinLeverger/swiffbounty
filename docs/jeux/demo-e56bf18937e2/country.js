@@ -5,8 +5,8 @@
 // sway with the wind, and two cows that wander across the path in front of the
 // player (they can stand in the way of a low shot; nothing happens to them).
 import * as THREE from 'three';
-import { toon, mergeParts, M4, rig } from './toon.js?v=58c5ee9bdc';
-import { sm, lp } from './avatar.js?v=58c5ee9bdc';
+import { toon, mergeParts, M4, rig } from './toon.js?v=c5ad442da2';
+import { sm, lp } from './avatar.js?v=c5ad442da2';
 
 export const ZLANE = -11.6; // the path the wandering cows cross, between the player and the cops
 export const COW_HW = 1.6, COW_H = 2.6; // a crossing cow's half width (side on) and height

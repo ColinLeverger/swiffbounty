@@ -1,30 +1,38 @@
-// Game: V1's state machine and rules, words as targets, tap-to-throw aim with
-// beat timing as precision, four acts (wall, helicopter cameras or drones, rest
+// Game: V1's state machine and rules, words as targets, two ways to aim (Normal:
+// the two beat-locked meters, a laser for the direction then a gauge for the
+// height; Simple: tap where you throw, beat timing as precision), four acts (wall, helicopter cameras or drones, rest
 // of the wall, boss in 3 phases), level 2's wind and crossing cows, camera
 // direction, and per-frame orchestration of the scene. Mode-specific words and
 // looks come from theme.js, the numbers from config.js (rulesFor(difficulty)).
 import * as THREE from 'three';
-import { rulesFor, STORAGE_KEY, BPM } from './config.js?v=58c5ee9bdc';
-import { Avatar, pose, placement, cl, sm, lp } from './avatar.js?v=58c5ee9bdc';
-import { World, blobs } from './world.js?v=58c5ee9bdc';
-import { Wall } from './wall.js?v=58c5ee9bdc';
-import { Cop, NONE } from './cops.js?v=58c5ee9bdc';
-import { Heli, ZH } from './heli.js?v=58c5ee9bdc';
-import { Boss } from './boss.js?v=58c5ee9bdc';
-import { ZLANE, COW_HW, COW_H } from './country.js?v=58c5ee9bdc';
-import { THEMES } from './theme.js?v=58c5ee9bdc';
-import { rng, today } from './seed.js?v=58c5ee9bdc';
-import { pick, toScreen } from './pick.js?v=58c5ee9bdc';
-import { createFx } from './fx.js?v=58c5ee9bdc';
-import { createPost } from './post.js?v=58c5ee9bdc';
-import { toon, mergeParts, M4 } from './toon.js?v=58c5ee9bdc';
+import { rulesFor, STORAGE_KEY, BPM } from './config.js?v=c5ad442da2';
+import { Avatar, pose, placement, cl, sm, lp } from './avatar.js?v=c5ad442da2';
+import { World, blobs } from './world.js?v=c5ad442da2';
+import { Wall } from './wall.js?v=c5ad442da2';
+import { Cop, NONE } from './cops.js?v=c5ad442da2';
+import { Heli, ZH } from './heli.js?v=c5ad442da2';
+import { Boss } from './boss.js?v=c5ad442da2';
+import { ZLANE, COW_HW, COW_H } from './country.js?v=c5ad442da2';
+import { THEMES } from './theme.js?v=c5ad442da2';
+import { rng, today } from './seed.js?v=c5ad442da2';
+import { pick, toScreen } from './pick.js?v=c5ad442da2';
+import { createFx } from './fx.js?v=c5ad442da2';
+import { createPost } from './post.js?v=c5ad442da2';
+import { toon, mergeParts, M4 } from './toon.js?v=c5ad442da2';
 
 export const Z0 = -15, ZW = -0.4, ZC = -9, TF = 1.0, GRAV = 4.2;
 const SHIELD_TOP = 4.45, WALL_TOP = 14.6, LOW = 0.4;
+// Normal aim: the gauge g (0-1) maps to a height on the act's plane; below SHORT the shot
+// falls short, above OVER it flies over. The laser sweeps x in -AMP..AMP on the same plane.
+const SHORT = 0.18, OVER = 0.94, AMP = 7.4;
+const hitY = (g) => (g > OVER ? 19 : 0.6 + (g - SHORT) / (OVER - SHORT) * 13.2);
+const gForY = (y) => SHORT + (y - 0.6) / 13.2 * (OVER - SHORT);
+const tri = (x) => { x = ((x % 2) + 2) % 2; return x < 1 ? x : 2 - x; };
 const MAX_FLIGHT = 2; // shots in the air at once: more is unreadable
 const PILE_MAX = 30;
 const HALF_BEAT = 30 / BPM; // the worst timing: half a beat off
-const AIMING = new Set(['aim', 'wait']);
+const READY = new Set(['aim', 'aimX', 'aimY']); // waiting for the player's aim (Simple: aim; Normal: aimX, then aimY)
+const AIMING = new Set([...READY, 'wait']);
 // feature-detected: navigator.vibrate does not exist on iOS
 const buzz = (p) => { try { navigator.vibrate?.(p); } catch (_) { /* not allowed */ } };
 const POSE = { ...NONE }; // reused every frame, no allocation
@@ -100,6 +108,7 @@ export class Game {
     this.blasts = [];
     this.seed = today(); // daily wall: the layout of a run comes from the date
     this.level = 1; this.theme = THEMES.grenade; this.setDiff('normal');
+    this.tg = [0, 1, 2].map(() => ({ g: 0, hp: 0 })); // the gauge's target ticks (Normal)
     this.newRound(false);
     this.st = 'start';
     this.resize();
@@ -111,9 +120,10 @@ export class Game {
     this.trail.material.color.setRGB(...this.theme.trail);
   }
   setLevel(n) { this.level = n; this.fx.day = n === 2; this.world.setLevel(n); this.wall.uniforms.uIvy.value = n === 2 ? 1 : 0; this.boss.setVariant(n === 2 ? 'proprio' : 'patron'); }
-  // 'normal' (short, forgiving) or 'hard' ("Difficile"): only the numbers change
-  setDiff(d) { this.diff = d === 'hard' ? 'hard' : 'normal'; this.R = rulesFor(this.diff); }
-  get recordKey() { return STORAGE_KEY + (this.level > 1 ? '-n' + this.level : '') + (this.diff === 'hard' ? '-hard' : ''); }
+  // 'normal' (the two meters), 'simple' (tap where you throw, same numbers) or 'hard'
+  // ("Difficile": the meters, HARD's numbers; hidden for now). Each has its own record and daily seed.
+  setDiff(d) { this.diff = d === 'hard' || d === 'simple' ? d : 'normal'; this.meter = this.diff !== 'simple'; this.R = rulesFor(this.diff); }
+  get recordKey() { return STORAGE_KEY + (this.level > 1 ? '-n' + this.level : '') + (this.diff !== 'normal' ? '-' + this.diff : ''); }
   // level 2 calls the act-2 targets drones: same rules, other words
   cw(t) { return this.level === 2 ? t.replace(/une caméra/g, 'un drone').replace(/CAMÉRA/g, 'DRONE').replace(/caméra/g, 'drone').replace(/Elles filment/g, 'Ils filment') : t; }
   // the boss's own name in the generic texts (LE PATRON on level 1)
@@ -123,7 +133,7 @@ export class Game {
   newRound(go = true) {
     // same date (level and difficulty), same run: markers, sway, cop patrols, boss spots and items,
     // off-beat drift directions, wind, drones and cows. Run time restarts at 0.
-    const R = this.R, key = 'pwsm:' + this.seed + (this.level > 1 ? ':n' + this.level : '') + (this.diff === 'hard' ? ':hard' : '');
+    const R = this.R, key = 'pwsm:' + this.seed + (this.level > 1 ? ':n' + this.level : '') + (this.diff !== 'normal' ? ':' + this.diff : '');
     const rnd = rng(key);
     this.rngSpot = rng(key + ':spots'); this.rngItem = rng(key + ':items'); this.rngAim = rng(key + ':aim');
     const rw = rng(key + ':wind'), C = R.country, two = this.level === 2;
@@ -137,13 +147,14 @@ export class Game {
     for (const b of this.balls) b.on = false;
     this.chain = 0; this.launchT = -9; this.lastHitT = 0; this.stopT = 0; this.audio.setOpen(0); this.hud.streak(0, 1);
     this.blasts.length = 0; this.shake = 0; this.winT = this.loseT = this.breakT = 0; this.wallDone = false; this.shown = false; this.phi = -0.12;
-    this.copsOn = 0; this.retT = -9; this.pin = null; this.copEnter = [0, 0]; this.warm = [-9, -9];
+    this.copsOn = 0; this.retT = -9; this.pin = null; this.tx = 0; this.ty = 0; this.obX = false; this.copEnter = [0, 0]; this.warm = [-9, -9];
     this.white = 0; this.timeScale = 1; this.slowLeft = 0; this.nextSnd = 3; this.chopT = 0; this.hurtT = -9; this.countdown = -1;
     this.wall.reset(rnd); this.fx.clear(); this.heli.hide(); this.boss.hide(); this.audio.stopCharge();
     this.hud.msgUntil = 1e-9; this.hud.tick(1); this.hud.clearPops();
-    if (go) this.set('aim');
+    if (go) this.ready();
   }
   set(s) { this.st = s; this.ts = this.T; }
+  ready() { this.set(this.meter ? 'aimX' : 'aim'); }
   inFlight() { let n = 0; for (const b of this.balls) if (b.on) n++; return n; }
   // streak multiplier from consecutive on-beat shots: x2 after 2, x3 after 4
   level_() { return this.chain >= 4 ? 3 : this.chain >= 2 ? 2 : 1; }
@@ -173,7 +184,7 @@ export class Game {
     const v = this._v3.set(cx / innerWidth * 2 - 1, 1 - cy / innerHeight * 2, 0.5).unproject(c).sub(c.position);
     const t = (z - c.position.z) / v.z;
     if (!(t > 0)) return null;
-    out.x = c.position.x + v.x * t; out.y = c.position.y + v.y * t; out.gz = null;
+    out.x = c.position.x + v.x * t; out.y = c.position.y + v.y * t; out.gz = null; out.gx = out.x;
     if (out.y < LOW && v.y < 0) { const tg = -c.position.y / v.y; out.gz = c.position.z + v.z * tg; out.gx = c.position.x + v.x * tg; }
     return out;
   }
@@ -186,6 +197,7 @@ export class Game {
   }
   // a tap on the play area (not on a flying item): throw toward it
   tapAt(cx, cy) {
+    if (this.meter) return this.tap();
     this.hoverS = [cx, cy]; this.retT = this.T;
     // pin the reticle to the tapped spot on the plane: the camera push that follows the
     // shot must not slide the cross off the word the player aimed at
@@ -202,8 +214,59 @@ export class Game {
     if (!this.canThrow()) return false;
     const R = this.R, e = Math.abs(off ?? this.audio.offBeat()), ob = this.lock(e <= R.beatWindow);
     const k = ob ? 0 : cl((e - R.beatWindow) / (HALF_BEAT - R.beatWindow)), a = this.rngAim() * 6.283;
-    this.launch(x + Math.cos(a) * R.drift * k, y + Math.sin(a) * R.drift * k * 0.7, ob, gz, gx);
+    const dx = Math.cos(a) * R.drift * k; // a drift that ends below the wall keeps its x on the ground too
+    this.launch(x + dx, y + Math.sin(a) * R.drift * k * 0.7, ob, gz, gx + dx);
     return true;
+  }
+
+  // ---- aim, Normal: two meters locked by taps ----
+  // meter half-cycle in beats: faster near the end of the wall or the boss
+  halfBeats() {
+    const S = this.R.sweepBeats, fast = this.act === 4 ? this.boss.hp <= this.R.fastAt * this.boss.max : this.hp <= this.R.fastAt * this.R.wallHp;
+    return fast ? S.fast : S.normal;
+  }
+  // the laser's x and the gauge's g at a beat (the music clock): both move on the beat grid
+  // (level 2: the laser reaches a bit further, so the player can lead the wind)
+  laserX(beat) { return (AMP + this.windP.a) * Math.cos(Math.PI * beat / this.halfBeats() + 1.1); }
+  gaugeAt(beat) { return tri((beat - this.y0Beat) / this.halfBeats()); }
+  // first tap locks the direction, second the height and throws. Each lock on the beat feeds
+  // the streak, as in V1; the meters are the precision, so a meter shot never drifts.
+  tap() {
+    if (this.st === 'aimX') {
+      this.obX = this.lock(Math.abs(this.audio.offBeat()) <= this.R.beatWindow);
+      this.y0Beat = Math.floor(this.audio.beat); this.ty = 0; this.set('aimY');
+      return true;
+    }
+    if (this.st !== 'aimY') return false;
+    if (this.inFlight() >= MAX_FLIGHT || this.ammo <= 0) { this.audio.tick2(); return false; }
+    const ob = this.lock(Math.abs(this.audio.offBeat()) <= this.R.beatWindow) && this.obX;
+    this.meterShot(this.tx, this.ty, ob);
+    return true;
+  }
+  // a locked (x, g) -> a shot through that point of the act's plane (a short one lands on the ground)
+  meterShot(x, g, ob) {
+    if (g >= SHORT) this.launch(x, hitY(g), ob, null, x);
+    else { const land = 0.3 + 0.55 * cl(g / SHORT); this.launch(x, 0, ob, Z0 + land * (ZW - Z0), x * land); }
+    if (this.st !== 'wait') this.ready();
+  }
+  // test hook: lock both meters at plane point (x, y) (y < 0.6: short), optionally both on the beat
+  lockAt(x, y, ob = false) {
+    if (!READY.has(this.st) || !this.meter || this.inFlight() >= MAX_FLIGHT || this.ammo <= 0) return false;
+    this.lock(ob); this.lock(ob);
+    this.meterShot(x, y < 0.6 ? SHORT / 2 : gForY(y), ob);
+    return true;
+  }
+  // the gauge's target ticks for the current act: words, cameras / drones, or the boss's two spots
+  targets() {
+    const tg = this.tg, T = this.T;
+    for (let i = 0; i < 3; i++) {
+      let y = 0, live = false;
+      if (this.act === 2) { y = this.heli.camAt(i, T).y; live = this.camLive(i); }
+      else if (this.act === 4) { if (i < 2) { this.boss.spot(i, T, this._v3); y = this._v3.y; live = this.boss.on; } }
+      else { const w = this.wall.words[i]; y = w.y; live = w.hp > 0; }
+      tg[i].g = cl(gForY(y)); tg[i].hp = live ? 1 : 0;
+    }
+    return tg;
   }
 
   // a tap on a luxury item in flight destroys it; returns true when the tap was used
@@ -220,7 +283,7 @@ export class Game {
     this.ammo += this.R.boss.swat; this.score += 150;
     this.burst(it.pos.x, it.pos.y, it.pos.z, false); this.audio.swat(); buzz(15);
     this.hud.say(`DÉTRUIT ! +${this.R.boss.swat} ${this.theme.emoji}`, '', this.T, 1, 'good');
-    if (this.st === 'wait') this.set('aim');
+    if (this.st === 'wait') this.ready();
   }
 
   // a shot that will pass through (px, py) on the act's plane (b.x, b.y: where it meets the wall
@@ -383,9 +446,9 @@ export class Game {
       this.combo = 0; this.cowBlocks++; msg = 'MEUH !'; sub = 'La vache est sur le chemin : vise plus haut, ou attends qu’elle passe'; style = 'blue';
     } else {
       this.combo = 0;
-      if (kind === 'short') { msg = 'TROP COURT !'; sub = 'Touche plus haut, sur le mur'; }
+      if (kind === 'short') { msg = 'TROP COURT !'; sub = this.meter ? 'Arrête le viseur plus haut' : 'Touche plus haut, sur le mur'; }
       else if (kind === 'over') { msg = 'TROP HAUT !'; sub = this.act === 4 ? 'Vise ses cibles' : 'Là, c’est par-dessus le mur'; }
-      else if (kind === 'guard') { msg = this.cw('D’ABORD LES CAMÉRAS !'); sub = this.cw('Touche les caméras pour lancer dessus'); }
+      else if (kind === 'guard') { msg = this.cw('D’ABORD LES CAMÉRAS !'); sub = this.cw(this.meter ? 'Vise les caméras' : 'Touche les caméras pour lancer dessus'); }
       else { msg = 'À CÔTÉ !'; sub = p.x > (this.act === 4 ? this.boss.x(this.T) : 0) ? 'Un peu à droite !' : 'Un peu à gauche !'; }
     }
     // love mode: an impact on the wall near a patrolling cop warms him up for a moment (cosmetic)
@@ -458,7 +521,7 @@ export class Game {
     if (this.heli.on && playing && st !== 'lose' && T - this.heli.tOut < 3 && T > this.chopT) { this.chopT = T + 0.12; this.audio.chop(); }
     if (AIMING.has(st) || st === 'heli' || st === 'break') {
       // aim pose, then the follow-through of the last throw
-      const aimPhi = st === 'aim' ? -0.32 + Math.sin(T * 2.4) * 0.07 : -0.32;
+      const aimPhi = st === 'aimY' ? -0.3 - this.ty * 1.9 : st === 'aim' || st === 'aimX' ? -0.32 + Math.sin(T * 2.4) * 0.07 : -0.32;
       const f = T - this.launchT;
       this.phi = f < 0.8 ? lp(2.35 * Math.sin(cl(f / 0.42) * Math.PI / 2), aimPhi, sm(0.3, 0.8, f)) : lp(this.phi, aimPhi, 1 - Math.exp(-14 * dt));
     }
@@ -471,12 +534,12 @@ export class Game {
     }
     if (st === 'wait') {
       // out of ammo: the last shots land, then the cops win (a swatted item or a bonus saves the run)
-      if (this.ammo > 0) this.set('aim');
+      if (this.ammo > 0) this.ready();
       else if (this.inFlight() === 0 && T - Math.max(this.ts, this.lastHitT) > 1.2) this.lose();
     } else if (st === 'heli') {
-      if (e > 3.8) { this.set('aim'); this.hud.say(this.cw(this.theme.camGo), this.cw('Elles filment tout'), T, 2.4, 'blue'); }
+      if (e > 3.8) { this.ready(); this.hud.say(this.cw(this.theme.camGo), this.cw('Elles filment tout'), T, 2.4, 'blue'); }
     } else if (st === 'break') {
-      if (e > 5.6) { this.set('aim'); this.hud.say(`${this.boss.V.name} ! VISE SON LUXE !`, `+${this.R.breakBonus} ${this.theme.ammo} · touche ses objets en vol`, T, 2.8, 'big'); }
+      if (e > 5.6) { this.ready(); this.hud.say(`${this.boss.V.name} ! VISE SON LUXE !`, `+${this.R.breakBonus} ${this.theme.ammo} · touche ses objets en vol`, T, 2.8, 'big'); }
     } else if ((st === 'win' || st === 'lose') && !this.shown && e > (st === 'win' ? 5 : 4.6)) {
       this.shown = true;
       let best = 0;
@@ -485,7 +548,9 @@ export class Game {
       this.onEnd?.(st === 'win');
     }
     // ammo gone between shots (an item landed, the super attack)
-    if (this.st === 'aim' && this.ammo <= 0) this.set('wait');
+    if (READY.has(this.st) && this.ammo <= 0) this.set('wait');
+    if (this.st === 'aimX') this.tx = this.laserX(beat);
+    else if (this.st === 'aimY') this.ty = this.gaugeAt(beat);
     for (const b of this.balls) if (b.on) this.fly(b, dt);
     // HUD
     const ncam = this.act === 2 ? this.camHit.filter((t) => t >= 0).length : 0;
@@ -493,6 +558,7 @@ export class Game {
     const bar = this.act === 2 ? 1 - ncam / 3 : this.act === 4 ? this.boss.hp / this.boss.max : this.hp / this.R.wallHp;
     this.hud.stats(this.ammo, bar, label, this.score, this.act === 1 || this.act === 3 ? this.wall.words : null);
     this.hud.wind(this.level === 2 && playing && this.act < 4 && AIMING.has(st) ? this.wind / this.windP.a : null);
+    this.hud.setMeter(this.st === 'aimY', this.ty, this.st === 'aimY' ? this.targets() : null);
     this.hud.setTip(this.tipText());
   }
 
@@ -561,8 +627,20 @@ export class Game {
   swaying() { return this.hp <= this.R.swayAt * this.R.wallHp; }
 
   tipText() {
-    if (this.st !== 'aim') return '';
-    const n = this.shots;
+    const st = this.st, n = this.shots;
+    if (!READY.has(st)) return '';
+    if (this.meter) {
+      if (this.act === 4 && this.boss.items.some((it) => it.on)) return 'Touche les objets en vol : +2';
+      if (st === 'aimX') {
+        if (this.act === 4) return 'Touche quand le laser passe sur un objet qui brille';
+        if (this.act === 2) return this.cw('Touche quand le laser passe sur une caméra');
+        if (n === 2 && this.level === 2) return 'Le vent pousse tes tirs : vise à côté';
+        return n === 0 ? 'Touche quand le laser passe sur un MOT' : n === 1 ? 'Vise le rond jaune : coup CRITIQUE' : 'Touche : DIRECTION';
+      }
+      if (this.act === 2) return this.cw('Touche quand le viseur est sur la caméra');
+      if (this.act === 4) return 'Touche quand le viseur est sur l’objet qui brille';
+      return n === 0 ? 'Touche quand le viseur est sur un MOT : BOUM' : n === 1 ? 'Touche pile sur le temps : la SÉRIE monte' : 'Touche : HAUTEUR et lance';
+    }
     if (this.act === 4) return this.boss.items.some((it) => it.on) ? 'Touche les objets en vol : +2' : this.T - this.breakT < 14 ? 'Touche ses objets qui brillent' : '';
     if (this.act === 2) return this.cw('Touche une caméra pour lancer dessus');
     if (n === 0) return 'Touche un MOT pour lancer dessus';
@@ -671,15 +749,31 @@ export class Game {
     // act's plane, the arc the shot will take, and a ring showing how far a throw right now
     // would drift. On the beat the ring closes onto the cross; it opens between beats.
     let nd = 0;
+    const u = this.act === 2 ? (ZH - Z0) / (ZW - Z0) : 1, G = GRAV * TF * TF, zp = (this.act === 2 ? ZH : ZW) - 0.3;
+    if (st === 'aimX' || st === 'aimY') {
+      // Normal: the laser (a tall thin line) sweeps the plane; then the cross rides the gauge's height
+      // and the dots show the lob, a short one ending on the ground
+      const short = st === 'aimY' && this.ty < SHORT, y = st === 'aimX' ? 7.2 : hitY(this.ty);
+      if (st === 'aimX') M.add(this.tx, 7.4, zp, 0.16, 2, 0.9, 0, 15);
+      else if (!short && y < 15) M.add(this.tx, y, zp, 1.5, 1, 1, this.beatFlash || 0);
+      const b = this._aimBall || (this._aimBall = { x: 0, y: 0, short: false, land: 1, wind: 0 });
+      b.short = short; b.land = short ? 0.3 + 0.55 * cl(this.ty / SHORT) : 1;
+      b.x = short ? this.tx : this.tx / u; b.y = (y - 0.2 + G * u * u) / u - G + 0.2;
+      for (let i = 1; i < 12; i++) {
+        this.ballPos(b, TF * (short ? b.land : u * 0.7) * (i / 13), this._v);
+        const sc = 0.07 + 0.02 * Math.sin(T * 8 - i);
+        this._m.makeScale(sc, sc, sc).setPosition(this._v); this.dots.setMatrixAt(nd++, this._m);
+      }
+    }
     const P = st !== 'aim' || !this.hoverS ? null : this.pin && this.pin.act === this.act ? this.pin : this.planeAt(this.hoverS[0], this.hoverS[1], this._ret);
     if (P && P.y >= LOW && P.y < WALL_TOP + 2) {
-      const R = this.R, z = (this.act === 2 ? ZH : ZW) - 0.3, e = Math.abs(this.audio.offBeat());
+      const R = this.R, z = zp, e = Math.abs(this.audio.offBeat());
       const k = e <= R.beatWindow ? 0 : cl((e - R.beatWindow) / (HALF_BEAT - R.beatWindow)), on = k === 0;
       const a = this.canThrow() ? 1 : 0.35;
       M.add(P.x, P.y, z, on ? 1.5 : 1.25, 1, a, on ? 1 : 0);
       M.add(P.x, P.y, z - 0.02, (0.6 + R.drift * k) * 2 / 0.9, 2, a * (on ? 1 : 0.75), on ? 1 : 0, (0.6 + R.drift * k * 0.7) * 2 / 0.9);
-      const b = this._aimBall || (this._aimBall = { x: 0, y: 0, short: false, land: 1, wind: 0 }), u = this.act === 2 ? (ZH - Z0) / (ZW - Z0) : 1, G = GRAV * TF * TF;
-      b.x = P.x / u; b.y = (P.y - 0.2 + G * u * u) / u - G + 0.2;
+      const b = this._aimBall || (this._aimBall = { x: 0, y: 0, short: false, land: 1, wind: 0 });
+      b.short = false; b.land = 1; b.x = P.x / u; b.y = (P.y - 0.2 + G * u * u) / u - G + 0.2;
       for (let i = 1; i < 12; i++) {
         this.ballPos(b, TF * u * (i / 13) * 0.7, this._v);
         const sc = (0.07 + 0.02 * Math.sin(T * 8 - i)) * a;

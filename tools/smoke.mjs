@@ -4,12 +4,12 @@
 // whole runs (wall, helicopter cameras or drones, boss) in both modes and both
 // levels, on desktop and phone viewports; asserts the rules (a shield or a cow only
 // ever blocks, a tap on a cop aims at the wall behind him, on-beat throws land
-// dead-on, off-beat drift is seeded, boss phases, difficulty), no console error
+// dead-on, off-beat drift is seeded, boss phases, Simple and Normal aim), no console error
 // and the draw-call budget; writes screenshots. First, a self-check: the game
 // folder must not contain wording from a version where police were targets.
 //
 //   node tools/smoke.mjs [--out shots/] [--only desk|mob] [--balance N]
-// --balance N: no screenshots, N seeded runs per difficulty, level and player
+// --balance N: no screenshots, N seeded runs per aim (Simple, Normal), level and player
 // profile; prints win rates, run and boss length, ammo left (the figures in GAMES.md).
 // Needs playwright-core (resolved from the repo, $NODE_PATH or ~/node_modules)
 // and a Chromium (CHROME=/path, else the Playwright cache).
@@ -80,27 +80,77 @@ const GAME = (process.env.GAME || 'jeux/demo-e56bf18937e2').replace(/^\/+|\/+$/g
 const URL_ = `http://127.0.0.1:${server.address().port}/${GAME}/?d=20261204`;
 fs.mkdirSync(OUT, { recursive: true });
 
-// Simulated players, run inside the page. A "human" taps where the target is
-// (partly leading a moving one), with some hand noise, and times the tap to the
-// beat some of the time (the rest lands anywhere in the beat, so the shot drifts).
-// On level 2 he reads the windsock and leads the wind. He swats a share of the
-// boss's items while they fly. When a cop's shield or a cow would be in the way,
-// he waits for it to pass (most of the time: `dodge`).
+// Simulated players, run inside the page. A "human" picks a live target (partly
+// leading a moving one), with some hand noise; on level 2 he reads the windsock and
+// leads the wind. He swats a share of the boss's items while they fly. When a cop's
+// shield or a cow would be in the way, he waits for it to pass (most of the time: `dodge`).
+// Simple: he taps the target, on the beat some of the time (else anywhere in the beat,
+// so the shot drifts). Normal: he taps when the laser crosses the target's x, then when
+// the gauge crosses its height; `onBeat` of the time he holds the tap for the nearest
+// beat, when the meter is within 0.9 of the target there.
 const SIM = () => {
+  const PER = 60 / 94.67, tri = (x) => { x = ((x % 2) + 2) % 2; return x < 1 ? x : 2 - x; };
+  const hitY = (q) => (q > 0.94 ? 19 : 0.6 + (q - 0.18) / 0.76 * 13.2);
+  const lerp = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
   window.sim = {
     player(p) { let s = p.seed; return { noise: 0.8, onBeat: 0.5, lead: 0.7, windRead: 0.8, swat: 0.6, dodge: 0.8, delay: [1.4, 1.0], ...p, r: () => (s = (s * 16807) % 2147483647) / 2147483647, next: 0, dec: {} }; },
-    // where to tap: [x, y] on the act's plane, and the timing error in seconds
-    aimAt(P, g) {
-      const lerp = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-      let t;
-      if (P.bad) return [[P.r() < 0.5 ? 10 : -10, 2 + P.r() * 2], P.r() * 0.3];
-      if (g.act === 2) { const live = [0, 1, 2].filter((i) => g.camLive(i)); const i = live[(P.r() * live.length) | 0]; t = lerp(test.camAim(i, 0), test.camAim(i), P.lead); }
-      else if (g.act === 4) { const i = (P.r() * 2) | 0; t = lerp(test.spotAim(i, 0), test.spotAim(i), P.lead); }
-      else { const live = g.wall.words.filter((w) => w.hp > 0), w = live[(P.r() * live.length) | 0]; t = [g.wall.markerX(w, g.T + 1, g.swaying()), w.y]; }
+    // choose a target and the hand noise for one shot -> P.cur
+    pick(P, g) {
+      if (P.bad) return (P.cur = { bad: true, x: P.r() < 0.5 ? 10 : -10, y: 2 + P.r() * 2 });
+      let i;
+      if (g.act === 2) { const live = [0, 1, 2].filter((k) => g.camHit[k] < 0); i = live.length ? live[(P.r() * live.length) | 0] : 0; }
+      else if (g.act === 4) i = (P.r() * 2) | 0;
+      else { const live = g.wall.words.filter((w) => w.hp > 0); i = live[(P.r() * live.length) | 0]; }
       const gs = () => (P.r() + P.r() + P.r() - 1.5) * 1.15; // ~gaussian, sd ~0.58
-      const x = t[0] + gs() * P.noise - g.windAt(g.T) * P.windRead * (g.act === 2 ? 0.89 : 1), y = t[1] + gs() * P.noise;
-      const half = 30 / 94.67, off = P.r() < P.onBeat ? P.r() * 0.08 : P.r() * half;
-      return [[x, y], off];
+      return (P.cur = { i, act: g.act, nx: gs() * P.noise, ny: gs() * P.noise });
+    },
+    // the picked target's point on the act's plane `ahead` s from now (partly led), noise and wind read
+    targetAt(P, g, ahead) {
+      const c = P.cur;
+      if (c.bad) return [c.x, c.y];
+      let t;
+      if (c.act === 2) t = lerp(test.camAim(c.i, 0), test.camAim(c.i, ahead * 0.945), P.lead);
+      else if (c.act === 4) t = lerp(test.spotAim(c.i, 0), test.spotAim(c.i, ahead), P.lead);
+      else t = [g.wall.markerX(c.i, g.T + ahead, g.swaying()), c.i.y];
+      return [t[0] + c.nx - g.windAt(g.T) * P.windRead * (c.act === 2 ? 0.89 : 1), t[1] + c.ny];
+    },
+    // Simple: where to tap, [x, y] on the act's plane, and the timing error in seconds
+    aimAt(P, g) {
+      this.pick(P, g);
+      const xy = this.targetAt(P, g, 1);
+      if (P.bad) return [xy, P.r() * 0.3];
+      return [xy, P.r() < P.onBeat ? P.r() * 0.08 : P.r() * PER / 2];
+    },
+    // Normal: first beat after `from` where meter f (world units at a beat) crosses v
+    cross(f, v, from, hb) {
+      let p = f(from) - v;
+      for (let b = from + 0.01; b < from + 4 * hb; b += 0.01) { const q = f(b) - v; if (p * q <= 0) return b; p = q; }
+      return from + hb;
+    },
+    // ... held for the nearest beat when the meter is close enough there (a small error, inside the window)
+    snap(P, f, v, b, from) {
+      const n = Math.round(b);
+      if (!P.bad && n > from && Math.abs(f(n) - v) < 0.9 && P.r() < P.onBeat) return n + (P.r() - 0.5) * 0.12 / PER;
+      return b;
+    },
+    // Normal: the beat at which to tap next (the laser in aimX, the gauge in aimY)
+    meterPlan(P, g, tries = 0) {
+      const hb = g.halfBeats(), now = g.audio.beat + 0.01, plan = { st: g.st, ts: g.ts, tries };
+      const lx = (b) => g.laserX(b);
+      if (g.st === 'aimX') {
+        this.pick(P, g);
+        let xy = this.targetAt(P, g, 1), bx = now;
+        for (let it = 0; it < 2; it++) { // lead the target by the wait for both locks and the flight
+          bx = this.cross(lx, xy[0], now, hb);
+          const y0 = Math.floor(bx), by = this.cross((b) => hitY(tri((b - y0) / hb)), xy[1], bx + 0.01, hb);
+          xy = this.targetAt(P, g, (by - g.audio.beat) * PER + 1);
+        }
+        P.cur.xy = xy; plan.b = this.snap(P, lx, xy[0], this.cross(lx, xy[0], now, hb), now);
+      } else {
+        const gy = (b) => hitY(g.gaugeAt(b)), from = now + (tries ? 0.3 : 0);
+        plan.b = this.snap(P, gy, P.cur.xy[1], this.cross(gy, P.cur.xy[1], from, hb), from);
+      }
+      return plan;
     },
     // would a throw at plane point (x, y) meet a shield or a cow? (cops' line at 0.41 of the way, cows' path at 0.233)
     shielded(g, x, y) {
@@ -113,7 +163,7 @@ const SIM = () => {
     // play until the round ends, `stop` (an expression of g) is true, or game time maxT
     run(P, stop = 'false', maxT = 600, draw = true) {
       const g = test.game, halt = new Function('g', 'return ' + stop);
-      for (let k = 0; k < 6000; k++) {
+      for (let k = 0; k < 20000; k++) {
         if (g.st === 'win' || g.st === 'lose') return 'end';
         if (halt(g)) return 'stop';
         if (g.T > maxT) return 'timeout';
@@ -121,12 +171,22 @@ const SIM = () => {
           let d = P.dec[it.id]; if (d === undefined) d = P.dec[it.id] = P.r() < P.swat ? 0.3 + P.r() * 0.45 : 9;
           if (it.u >= d) test.smash(it.id);
         }
-        if (g.st === 'aim' && g.T >= P.next && g.canThrow()) {
+        let dt = 0.25;
+        if (g.meter && (g.st === 'aimX' || g.st === 'aimY') && g.T >= P.next) {
+          if (!P.plan || P.plan.st !== g.st || P.plan.ts !== g.ts) P.plan = this.meterPlan(P, g);
+          const left = (P.plan.b - g.audio.beat) * PER;
+          if (left <= 0.008) {
+            if (g.st === 'aimY' && !P.bad && P.plan.tries < 3 && this.shielded(g, ...P.cur.xy) && P.r() < P.dodge) P.plan = this.meterPlan(P, g, P.plan.tries + 1);
+            else { const y = g.st === 'aimY'; P.plan = null; if (test.tap() && y) P.next = g.T + 0.2; }
+            continue;
+          }
+          dt = Math.min(0.25, left - 0.008);
+        } else if (!g.meter && g.st === 'aim' && g.T >= P.next && g.canThrow()) {
           const [[x, y], off] = this.aimAt(P, g);
           if (!P.bad && this.shielded(g, x, y) && P.r() < P.dodge) P.next = g.T + 0.3;
           else { test.throwAt(x, y, off); P.next = g.T + P.delay[0] + P.r() * P.delay[1]; }
         }
-        test.step(0.25, draw && k % 4 === 3); // a frame a second: the wall rubble and the camera follow, the GPU keeps up
+        test.step(dt, draw && k % 4 === 3); // about a frame a second: the wall rubble and the camera follow, the GPU keeps up
       }
       return 'steps';
     },
@@ -155,7 +215,7 @@ async function open(vp, query = '') {
 
 if (BALANCE) {
   const { p } = await open({ width: 1280, height: 720 });
-  for (const diff of ['normal', 'hard']) for (const level of [1, 2]) for (const [name, prof] of [['average', AVG], ['weak', WEAK], ['bad', BAD]]) {
+  for (const diff of ['simple', 'normal']) for (const level of [1, 2]) for (const [name, prof] of [['average', AVG], ['weak', WEAK], ['bad', BAD]]) {
     const res = await p.evaluate(([prof, level, diff, n]) => {
       const out = [];
       for (let i = 0; i < n; i++) {
@@ -189,29 +249,33 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
   const newPlayer = (P) => p.evaluate((P) => { window.P_ = { p: sim.player(P) }; }, P);
   const throwAt = (fn, off = 0, dt = 1.1) => p.evaluate(([fn, off, dt]) => { const [x, y] = test[fn[0]](...fn.slice(1)); test.throwAt(x, y, off); test.step(dt); }, [fn, off, dt]);
 
-  // --- start screen: grenade mode, level 1 and Normal by default, level 2 locked
+  // --- start screen: grenade mode, level 1 and Normal (the meters) by default, Simple offered,
+  // Difficile hidden, level 2 locked
   await shot('00-start');
   let lb = await p.evaluate(() => test.levelButton());
   check(lb.disabled && /🔒/.test(lb.text), `${name}: level 2 should start locked (${JSON.stringify(lb)})`);
-  check(await p.evaluate(() => document.querySelector('[data-diff="normal"]').getAttribute('aria-pressed') === 'true' && !document.querySelector('[data-diff="hard"]').disabled), `${name}: Normal should be the default and Difficile open`);
+  const pick = await p.evaluate(() => { const q = (d) => document.querySelector(`[data-diff="${d}"]`); return { normal: q('normal').getAttribute('aria-pressed'), simple: !q('simple').hidden, hard: q('hard').hidden, howto: document.getElementById('howto').textContent, meter: test.game.meter }; });
+  check(pick.normal === 'true' && pick.simple && pick.hard && pick.meter && /direction/.test(pick.howto), `${name}: Normal should be the default, Simple offered, Difficile hidden (${JSON.stringify(pick)})`);
 
   // a shot into the first cop's shield: blocked; he stays standing, shield up, and blocks the next one too
-  const blockCheck = async (tag) => {
+  // (lock: Normal's meters locked on that point, on the beat; else a Simple throw)
+  const blockCheck = async (tag, lock = false) => {
+    const aimAt = lock ? (fn) => p.evaluate((fn) => { const [x, y] = test[fn[0]](...fn.slice(1)); test.lockAt(x, y, true); test.step(1.1); }, fn) : (fn) => throwAt(fn);
     const b0 = await state();
-    await throwAt(['wallBehindCop', 0]);
+    await aimAt(['wallBehindCop', 0]);
     let b1 = await state();
     check(b1.blocks === b0.blocks + 1, `${name} ${tag}: the shield did not block (blocks ${b0.blocks} -> ${b1.blocks})`);
     check(b1.copStand[0] && b1.cops === b0.cops, `${name} ${tag}: the cop is not standing with his shield up after a block (${JSON.stringify(b1.copStand)})`);
     check(!b1.warm.some((w) => w), `${name} ${tag}: a shield hit set off the love contagion (${b1.warm})`);
     await step(0.15); await shot(tag);
-    await throwAt(['wallBehindCop', 0]);
+    await aimAt(['wallBehindCop', 0]);
     b1 = await state();
     check(b1.blocks === b0.blocks + 2 && b1.copStand[0], `${name} ${tag}: the cop stopped blocking after a block (blocks ${b0.blocks} -> ${b1.blocks})`);
     await p.evaluate(() => { test.game.ammo += 2; }); // the two test shots are given back: the run goes on as the average player's
   };
 
   // --- level 1, grenade: a real tap on a word, flight, impact, cops, a shield block, helicopter cameras, boss, win
-  await p.evaluate(() => { test.reset('grenade', 1); test.step(0.9); });
+  await p.evaluate(() => { test.reset('grenade', 1, 'simple'); test.step(0.9); });
   let s = await state();
   check(s.st === 'aim', `${name}: expected aim, got ${s.st}`);
   const w0 = s.words[2], sp = await p.evaluate(([x, y]) => test.screenOf(x, y, -0.4), [w0.mx, w0.y]);
@@ -228,7 +292,8 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
   s = await shot('05-cops');
   check(s.cops > 0, `${name}: cops never came (hp ${s.hp})`);
   // a tap on a cop's screen position never targets him: the shot goes to the wall plane behind him, on the same ray
-  const cp = await p.evaluate(() => { const g = test.game; return test.screenOf(g.copX(0), 2.6, -8.15); });
+  // (the sky is emptied first: test.flights() lists ball slots, not shots in throw order)
+  const cp = await p.evaluate(() => { const g = test.game; for (let i = 0; i < 40 && g.inFlight(); i++) test.step(0.05); while (Math.abs(g.audio.offBeat()) > 0.05) test.step(0.016); return test.screenOf(g.copX(0), 2.6, -8.15); });
   const f0 = (await state()).shots;
   await p.evaluate(() => { test.game.chain = 0; });
   await p.mouse.click(cp.x, cp.y);
@@ -283,7 +348,7 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
   check(!lb.disabled, `${name}: level 2 still locked after winning level 1`);
 
   // --- level 1, bad aim: never finds the words, loses in act 1
-  await p.evaluate(() => test.reset('grenade', 1)); await newPlayer(BAD);
+  await p.evaluate(() => test.reset('grenade', 1, 'simple')); await newPlayer(BAD);
   await run(BAD);
   s = await state();
   console.log(`  level 1 bad aim: ${s.st} act=${s.act} hp=${s.hp} ammo=${s.ammo}`);
@@ -293,7 +358,7 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
   check(s.shown, `${name}: end screen not shown after loss`);
 
   // --- level 1, mode amour: hearts, a shield block, cameras, boss ending
-  await p.evaluate(() => { test.reset('amour', 1); test.step(0.9); });
+  await p.evaluate(() => { test.reset('amour', 1, 'simple'); test.step(0.9); });
   await shot('20-amour-aim');
   await newPlayer({ ...AVG, seed: 21 });
   await run(AVG, 'g.copsOn > 0 && g.T - g.copEnter[0] > 1.5');
@@ -326,14 +391,14 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
   await step(2); await shot('25-amour-win2');
 
   // --- level 1, mode amour, bad aim: lost; the cops walk off arm in arm with him
-  await p.evaluate(() => test.reset('amour', 1)); await newPlayer(BAD);
+  await p.evaluate(() => test.reset('amour', 1, 'simple')); await newPlayer(BAD);
   await run(BAD);
   s = await state();
   check(s.st === 'lose', `${name}: amour bad aim did not lose (state ${s.st})`);
   await step(3.2); await shot('26-amour-lose');
 
   // --- level 2 (unlocked above), mode amour: wind, crossing cows, drones, LE GROS PROPRIO
-  await p.evaluate(() => { test.reset('amour', 2); test.step(0.9); });
+  await p.evaluate(() => { test.reset('amour', 2, 'simple'); test.step(0.9); });
   await shot('30-n2-aim');
   s = await state();
   check(s.cows.length === 2 && s.drones, `${name}: level 2 should have 2 crossing cows and drones (${JSON.stringify(s.cows)}, drones ${s.drones})`);
@@ -359,17 +424,54 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
   check(s.st === 'win', `${name}: level 2 average aim did not win (act ${s.act})`);
   await step(1.5); await shot('33-n2-win');
 
+  // --- Normal: the two meters. A real tap locks the laser, a second one the gauge and throws.
+  await p.evaluate(() => { test.reset('grenade', 1, 'normal'); test.step(0.9); });
+  s = await shot('50-normal-laser');
+  check(s.meter && s.st === 'aimX' && s.gauge === '0', `${name}: Normal should start on the laser (st ${s.st}, gauge ${s.gauge})`);
+  const mid = [vp.width / 2, vp.height * 0.45];
+  await p.mouse.click(...mid);
+  s = await state();
+  check(s.st === 'aimY' && s.shots === 0, `${name}: the first tap should lock the laser (st ${s.st}, shots ${s.shots})`);
+  await step(0.8); s = await shot('51-normal-gauge');
+  check(+s.gauge > 0.9, `${name}: the height gauge is not shown (opacity ${s.gauge})`);
+  await p.mouse.click(...mid);
+  s = await state();
+  check(s.shots === 1 && s.inFlight === 1 && s.st === 'aimX', `${name}: the second tap should throw (shots ${s.shots}, in flight ${s.inFlight}, st ${s.st})`);
+  await step(0.4); await shot('52-normal-flight');
+  await step(0.8);
+  // the average player through level 1 with the meters; a shield still only blocks a meter shot
+  await newPlayer({ ...AVG, seed: 41 });
+  await run(AVG, 'g.copsOn > 0 && g.T - g.copEnter[0] > 1.5');
+  await blockCheck('53-normal-shield-block', true);
+  await run(AVG, 'g.act === 2 && g.st === "aimX"'); await step(0.6); await shot('54-normal-camera-laser');
+  await run(AVG, 'g.act === 2 && g.st === "aimY"'); await step(0.5); await shot('55-normal-camera-gauge');
+  await run(AVG, 'g.act === 4 && g.st === "aimX"'); await step(0.5); await shot('56-normal-boss-laser');
+  await run(AVG, 'g.act === 4 && g.st === "aimY"'); await step(0.5); await shot('57-normal-boss-gauge');
+  s = await p.evaluate(() => { sim.run(window.P_.p); return test.state(); });
+  console.log(`  Normal level 1 average aim: ${s.st} act=${s.act} T=${s.T.toFixed(0)}s ammo=${s.ammo} score=${s.score} shots=${s.shots}`);
+  check(s.st === 'win', `${name}: average aim did not win level 1 in Normal (act ${s.act}, ammo ${s.ammo})`);
+  await step(7); await shot('58-normal-win');
+  // level 2, mode amour: the laser reaches the drones and leads the wind
+  await p.evaluate(() => { test.reset('amour', 2, 'normal'); test.step(0.9); });
+  await newPlayer({ ...AVG, seed: 43 });
+  await run(AVG, 'g.act === 2 && g.st === "aimX" && g.T - g.heli.tIn > 5'); await step(0.3); await shot('60-normal-n2-drones-laser');
+  await run(AVG, 'g.act === 2 && g.st === "aimY"'); await step(0.4); await shot('61-normal-n2-drones-gauge');
+  s = await p.evaluate(() => { sim.run(window.P_.p); return test.state(); });
+  console.log(`  Normal level 2 amour average aim: ${s.st} act=${s.act} T=${s.T.toFixed(0)}s ammo=${s.ammo} shots=${s.shots}`);
+  check(s.st === 'win', `${name}: average aim did not win level 2 in Normal (act ${s.act}, ammo ${s.ammo})`);
+  await step(2); await shot('62-normal-n2-win');
+
   // --- rules proven through window.test (desktop only: same code on the phone)
   if (name === 'desk') {
     // aim: on the beat a shot lands dead-on the point; off the beat it drifts, the same way for the same inputs
     const aim = await p.evaluate(() => {
-      const one = (off) => { test.reset('grenade', 1); test.step(0.5); test.throwAt(3, 8.25, off); test.step(1.1); return test.game.lastP.slice(0, 2); };
+      const one = (off) => { test.reset('grenade', 1, 'simple'); test.step(0.5); test.throwAt(3, 8.25, off); test.step(1.1); return test.game.lastP.slice(0, 2); };
       return { on: one(0), off1: one(0.25), off2: one(0.25) };
     });
     check(Math.hypot(aim.on[0] - 3, aim.on[1] - 8.25) < 0.05, `${name}: an on-beat throw did not land dead-on (${aim.on})`);
     check(Math.hypot(aim.off1[0] - 3, aim.off1[1] - 8.25) > 0.3 && aim.off1.join() === aim.off2.join(), `${name}: off-beat drift missing or not deterministic (${aim.off1} | ${aim.off2})`);
     console.log(`  aim: on beat ${aim.on.map((v) => v.toFixed(2))}, 0.25 s off ${aim.off1.map((v) => v.toFixed(2))} (twice the same)`);
-    await p.evaluate(() => { test.reset('grenade', 1); test.jump(4); test.step(6.5); });
+    await p.evaluate(() => { test.reset('grenade', 1, 'simple'); test.jump(4); test.step(6.5); });
     // a tap (real pointer event) on an item in flight: +2, no shot fired, state unchanged
     await p.evaluate(() => { test.throwNow(); test.step(1.6); });
     const it = (await p.evaluate(() => test.items()))[0];
@@ -383,7 +485,7 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
     await p.mouse.click(640, 300); s = await state();
     check(s.shots === before.shots + 1, `${name}: a tap away from items should throw (shots ${before.shots} -> ${s.shots})`);
     // an item that lands costs 1
-    await p.evaluate(() => { test.reset('grenade', 1); test.jump(4); test.step(6.5); test.throwNow(); test.step(0.1); });
+    await p.evaluate(() => { test.reset('grenade', 1, 'simple'); test.jump(4); test.step(6.5); test.throwNow(); test.step(0.1); });
     let a0 = (await state()).ammo; await step(4); s = await state();
     check(s.ammo === a0 - 1, `${name}: landed item: ammo ${a0} -> ${s.ammo}`);
     console.log(`  landed item: ammo ${a0} -> ${s.ammo}`);
@@ -403,7 +505,7 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
     console.log(`  super attack cancelled by a weak-spot hit: ${cancelled}, ammo ${a0} -> ${s2.ammo}`);
     // same date, same boss: spot order and item sequence, whatever the player does
     const seq = await p.evaluate(() => {
-      const one = (shoot) => { test.reset('grenade', 1); test.jump(4); test.step(6.5); for (let i = 0; i < 12; i++) { if (shoot && test.game.st === 'aim') { const [x, y] = test.spotAim(0); test.throwAt(x, y, 0); } test.step(2.5, false); } return test.state().boss.log.join(','); };
+      const one = (shoot) => { test.reset('grenade', 1, 'simple'); test.jump(4); test.step(6.5); for (let i = 0; i < 12; i++) { if (shoot && test.game.st === 'aim') { const [x, y] = test.spotAim(0); test.throwAt(x, y, 0); } test.step(2.5, false); } return test.state().boss.log.join(','); };
       const a = one(false), b = one(true), c = one(false);
       test.game.seed = '2026-12-05'; const d = one(false); test.game.seed = '2026-12-04';
       return { a, b, c, d };
@@ -415,18 +517,43 @@ for (const [name, vp] of [['desk', { width: 1280, height: 720 }], ['mob', { widt
     check(items(seq.a, 2) === items(seq.b, 2) && spots(seq.b).join().startsWith(spots(seq.a).join()), `${name}: same date, other play: item or spot sequence differs (${items(seq.a)} | ${items(seq.b)})`);
     check(seq.a !== seq.d, `${name}: another date gave the same boss sequence`);
     console.log(`  boss sequence 2026-12-04: ${seq.a}\n  boss sequence 2026-12-05: ${seq.d}`);
-    // Difficile: its own numbers, its own record, its own daily seed; Normal comes back after
-    const hard = await p.evaluate(() => {
-      test.reset('grenade', 1, 'hard'); const h = test.state(); test.jump(4); test.step(6.5); const hb = test.state().boss.max;
-      const wh = test.game.copP.map((c) => c.ph).join();
-      test.reset('grenade', 1, 'normal'); const n = test.state(); const wn = test.game.copP.map((c) => c.ph).join();
-      return { ammo: h.ammoStart, rec: h.record, hb, nammo: n.ammoStart, nrec: n.record, seeds: wh !== wn };
+    // Normal: a meter shot lands exactly where the meters were locked, on the beat or not (the
+    // meters are the precision: no drift); each lock on the beat feeds the streak
+    const ms = await p.evaluate(() => {
+      const one = (ob) => { test.reset('grenade', 1, 'normal'); test.step(0.5); test.lockAt(3, 8.25, ob); const c = test.game.chain; test.step(1.1); return [...test.game.lastP.slice(0, 2), c]; };
+      return { on: one(true), off: one(false) };
     });
-    check(hard.ammo > hard.nammo && /-hard$/.test(hard.rec) && hard.hb === 140 && !/-hard/.test(hard.nrec) && hard.seeds, `${name}: Difficile rules, record or seed wrong (${JSON.stringify(hard)})`);
-    // challenge link carries the level and the difficulty (and nothing else gets in)
-    const url = await p.evaluate(() => import('./challenge.js').then((m) => m.challengeUrl('https://x/y/', '2026-12-04', 1234, 'Ana', 2, 'hard')));
-    const back = await p.evaluate((u) => import('./challenge.js').then((m) => [m.readChallenge(new URL(u).search), m.readChallenge('?d=20261204&x=<b>')]), url);
-    check(back[0].level === 2 && back[0].diff === 'hard' && /[?&]l=2/.test(url) && /[?&]x=hard/.test(url) && back[1].diff === 'normal', `${name}: challenge link lost the level or difficulty (${url}, ${JSON.stringify(back)})`);
+    check(Math.hypot(ms.on[0] - 3, ms.on[1] - 8.25) < 0.05 && Math.hypot(ms.off[0] - 3, ms.off[1] - 8.25) < 0.05 && ms.on[2] === 2 && ms.off[2] === 0, `${name}: meter shots should land on the locked point, on-beat locks feed the streak (${JSON.stringify(ms)})`);
+    // ... and resolves on the act's plane: in act 2 it meets a hanging camera
+    const mc = await p.evaluate(() => { test.reset('grenade', 1, 'normal'); test.jump(2); test.step(5); const [x, y] = test.camAim(1); test.lockAt(x, y, true); test.step(1.1); return test.state().camHit; });
+    check(mc[1], `${name}: a meter lock on a camera did not hit it (${mc})`);
+    // the laser covers the drones' whole range on level 2 (and their hit box)
+    const reach = await p.evaluate(() => {
+      test.reset('grenade', 2, 'normal'); test.jump(2); const g = test.game; let d = 0, l = 0;
+      for (let t = 4; t < 60; t += 0.05) for (let i = 0; i < 3; i++) d = Math.max(d, Math.abs(g.heli.camAt(i, g.heli.tIn + t).x) + g.heli.hw);
+      for (let b = 0; b < 16; b += 0.02) l = Math.max(l, Math.abs(g.laserX(b)));
+      return { d, l };
+    });
+    check(reach.l >= reach.d, `${name}: the laser does not reach the drones (${JSON.stringify(reach)})`);
+    console.log(`  Normal: lock on/off beat -> ${ms.on.slice(0, 2).map((v) => v.toFixed(2))} / ${ms.off.slice(0, 2).map((v) => v.toFixed(2))}; laser reach ${reach.l.toFixed(1)} vs drones ${reach.d.toFixed(1)}`);
+    // Simple and Normal: same numbers, own record and own daily seed; Difficile is switched off
+    const modes = await p.evaluate(() => {
+      const one = (d) => { test.reset('grenade', 1, d); return { ...test.state(), ph: test.game.copP.map((c) => c.ph).join() }; };
+      const a = one('simple'), b = one('hard'), n = one('normal');
+      return { srec: a.record, nrec: n.record, sammo: a.ammoStart, nammo: n.ammoStart, seeds: a.ph !== n.ph, smeter: a.meter, nmeter: n.meter, hard: b.diff, hammo: b.ammoStart };
+    });
+    check(/-simple$/.test(modes.srec) && modes.nrec === 'pwsm-record' && modes.sammo === modes.nammo && modes.seeds && !modes.smeter && modes.nmeter && modes.hard === 'normal' && modes.hammo === modes.nammo, `${name}: Simple / Normal records, seeds or rules wrong, or Difficile still on (${JSON.stringify(modes)})`);
+    // challenge link carries the level and the aim (and nothing else gets in); old links read as Normal
+    const url = await p.evaluate(() => import('./challenge.js').then((m) => m.challengeUrl('https://x/y/', '2026-12-04', 1234, 'Ana', 2, 'simple')));
+    const back = await p.evaluate((u) => import('./challenge.js').then((m) => [m.readChallenge(new URL(u).search), m.readChallenge('?d=20261204&x=<b>'), m.readChallenge('?d=20261204&s=5')]), url);
+    check(back[0].level === 2 && back[0].diff === 'simple' && /[?&]l=2/.test(url) && /[?&]x=simple/.test(url) && back[1].diff === 'normal' && back[2].diff === 'normal', `${name}: challenge link lost the level or aim (${url}, ${JSON.stringify(back)})`);
+    // a link from the Difficile days (x=hard) plays Normal; x=simple plays Simple
+    for (const [x, want] of [['hard', 'normal'], ['simple', 'simple']]) {
+      const o = await open(vp, '&x=' + x);
+      const d = await o.p.evaluate(() => [test.game.diff, document.querySelector('[data-diff="hard"]').hidden]);
+      check(d[0] === want && d[1], `${name}: a challenge link with x=${x} plays ${d[0]}, not ${want}`);
+      errs.push(...o.errs); await o.p.close();
+    }
   }
 
   check(errs.length === 0, `${name}: console errors: ${errs.join(' | ')}`);

@@ -14,8 +14,8 @@ export const SHARE_URL = new URL('./', location.href).href;
 export const ASSETS = {
   // PLACEHOLDER: an already-published site track. The release track is never committed before release day.
   music: '../../assets/audio/run-the-track.mp3',
-  avatar: 'assets/avatar.bin.gz?v=58c5ee9bdc',
-  logo: 'assets/logo.png?v=58c5ee9bdc',
+  avatar: 'assets/avatar.bin.gz?v=c5ad442da2',
+  logo: 'assets/logo.png?v=c5ad442da2',
 };
 
 // Beat grid of the music, measured once offline with tools/beat-detect.py
@@ -33,12 +33,14 @@ export const PALETTE = {
   green: 0x6a8435,
 };
 
-// Gameplay. One tap throws toward the tapped point; up to 2 shots in the air.
+// Gameplay. Two ways to aim, same rules: Normal (default), a laser sweeps sideways
+// and a tap locks the direction, then a gauge sweeps the height and a tap throws;
+// Simple, one tap throws toward the tapped point. Up to 2 shots in the air.
 // Four acts: the wall down to half, the helicopter cameras (drones on level 2),
 // the rest of the wall, then the boss in 3 phases. Ammo is also life: won
 // (cameras, wall down, swatted items) and lost (items that land, the super attack).
-// RULES is the default difficulty ("Normal": short and forgiving, the game
-// promotes a song). HARD is merged over it for "Difficile". Wall thresholds
+// RULES is the default difficulty (short and forgiving, the game promotes a song).
+// HARD is merged over it for "Difficile", which is off (see DIFFS). Wall thresholds
 // (heliAt, copsAt, swayAt) are fractions of wallHp. Balance figures in GAMES.md.
 export const RULES = {
   grenades: 30, // starting ammo
@@ -46,8 +48,10 @@ export const RULES = {
   heliAt: 0.5, // wall share left when the helicopter comes (act 2)
   heliBonus: 6, // ammo for the 3 surveillance cameras
   breakBonus: 14, // ammo when the wall falls and the boss comes
-  beatWindow: 0.11, // seconds either side of a beat that count as ON BEAT: the shot lands dead-on
-  drift: 1.5, // off-beat drift at the worst timing (world units, seeded direction)
+  beatWindow: 0.11, // seconds either side of a beat that count as ON BEAT (a lock or a Simple throw)
+  drift: 1.5, // Simple: off-beat drift at the worst timing (world units, seeded direction)
+  sweepBeats: { normal: 4, fast: 3 }, // Normal: meter half-cycle in beats (then near the end)
+  fastAt: 0.4, // Normal: meters go faster below this share of the wall's (or the boss's) HP
   boss: {
     hp: 85, spot: 11, comboStep: 1.5, comboMax: 5, body: 3, crit: 4, critRadius: 0.55,
     swat: 2, land: 1, steal: 4, cancel: 500,
@@ -76,7 +80,9 @@ export const HARD = {
   boss: { hp: 140, itemDur: [3.1, 2.6], throwGap: [3.7, 2.8], chargeFirst: 11, chargeEvery: 14 },
   country: { wind: 2.8, windRate: 0.3, droneSpeed: 1.45, droneSize: 0.65, cowSpeed: 1.4 },
 };
-export const DIFFS = ['normal', 'hard'];
+// Normal: the two meters; Simple: tap where you throw (same RULES). "Difficile 🔥" (the
+// meters with HARD) is hidden: add 'hard' here to bring back its button and its links.
+export const DIFFS = ['simple', 'normal'];
 // RULES with HARD merged over it (one level of nesting)
 export function rulesFor(diff) {
   if (diff !== 'hard') return RULES;

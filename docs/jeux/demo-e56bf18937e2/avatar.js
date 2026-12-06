@@ -2,7 +2,7 @@
 // V1 math is kept as-is (column-major 4x4 arrays) so the poses match exactly;
 // the result feeds a THREE.SkinnedMesh whose bones carry V1's world matrices.
 import * as THREE from 'three';
-import { toon, mergeParts, M4 } from './toon.js?v=58c5ee9bdc';
+import { toon, mergeParts, M4 } from './toon.js?v=c5ad442da2';
 
 // ---- V1 matrix helpers (column-major, like GL) ----
 export const mul = (...m) => m.reduce((a, b) => { const r = Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) r[j * 4 + i] = a[i] * b[j * 4] + a[4 + i] * b[j * 4 + 1] + a[8 + i] * b[j * 4 + 2] + a[12 + i] * b[j * 4 + 3]; return r; });

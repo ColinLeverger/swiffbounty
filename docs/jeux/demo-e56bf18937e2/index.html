@@ -63,6 +63,12 @@ body.playing #streak { opacity: 1; }
 #streak.lv2 #mult { color: #48f0ff; } #streak.lv3 #mult { color: var(--gold); font-size: 22px; }
 #streak.lv3 i.on { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
 #onbeat { left: 50%; bottom: calc(84px + var(--sb)); transform: translate(-50%, 0); font-size: clamp(22px, 6vmin, 40px); color: #48f0ff; opacity: 0; white-space: nowrap; }
+/* Normal aim: the height gauge (grey = short, green = on the wall, red = over), gold ticks = the targets' heights */
+#meter { right: calc(14px + var(--sr)); top: 26%; height: 44%; width: 26px; border: 3px solid #000; border-radius: 14px; overflow: visible; opacity: 0; transition: opacity .15s;
+  background: linear-gradient(to top, #4a4a52 0 18%, var(--green) 18% 94%, var(--red) 94%); box-shadow: 0 3px 0 #000; }
+#meter.show { opacity: 1; }
+#pk { position: absolute; left: -9px; right: -9px; height: 8px; margin-bottom: -4px; background: #fff; border: 2px solid #000; border-radius: 4px; box-shadow: 0 0 10px #48f0ff; }
+#meter .tick { position: absolute; right: 100%; margin: 0 6px -9px 0; height: 18px; width: 18px; border-radius: 50%; background: var(--gold); border: 2px solid #000; }
 /* floating damage numbers over the boss (positioned from JS) */
 #pops div { position: fixed; left: 0; top: 0; font-size: clamp(20px, 4.2vmin, 34px); color: #fff; opacity: 0; white-space: nowrap; will-change: transform; }
 #pops div.show { opacity: 1; }
@@ -124,7 +130,7 @@ body.ready #load, body.ready #loadpct { display: none; }
 @keyframes hot { 50% { transform: scale(1.06); } }
 #poster { background: radial-gradient(ellipse at 50% 30%, #2a1630, #0b0a14 70%); }
 a { color: var(--yellow); }
-@media (max-aspect-ratio: 1/1) { #say { top: calc(57% + var(--st)); } .screen .logo { width: min(50vw, 22vh, 260px); } .screen { gap: 10px; } }
+@media (max-aspect-ratio: 1/1) { #meter { top: 50%; height: 34%; } #say { top: calc(57% + var(--st)); } .screen .logo { width: min(50vw, 22vh, 260px); } .screen { gap: 10px; } }
 @media (max-width: 520px) { #top { grid-template-columns: 1fr 1.3fr 1fr; gap: 6px; } #ammo i { width: 24px; height: 26px; } #ammon { font-size: 22px; } #sc { font-size: 18px; } .chip { font-size: 8.5px; padding: 3px 5px; } #tip { padding: 0 60px; } .opt { font-size: 14px; padding: 9px 11px; } .screen p { font-size: 14px; } }
 @media (max-height: 760px) { .screen .logo { width: min(40vw, 16vh, 220px); } .screen h1 { font-size: clamp(26px, 6.5vmin, 54px); } }
 @media (prefers-reduced-motion: reduce) { #hpfill { transition: none; } }
@@ -145,6 +151,7 @@ a { color: var(--yellow); }
 <div class="h" id="beat"></div>
 <div class="h display stroke" id="onbeat"></div>
 <div class="h" id="streak" aria-label="Série ON BEAT"><i></i><i></i><i></i><i></i><span id="mult" class="display stroke">×1</span></div>
+<div class="h" id="meter" aria-hidden="true"><div class="tick"></div><div class="tick"></div><div class="tick"></div><div id="pk"></div></div>
 <div class="h" id="pops" aria-hidden="true"><div></div><div></div><div></div><div></div><div></div><div></div></div>
 <div class="h stroke" id="wind" aria-label="Vent">VENT <span id="windar" class="display">·</span></div>
 <button id="mute" type="button" aria-label="Couper le son" aria-pressed="false">
@@ -152,11 +159,11 @@ a { color: var(--yellow); }
 </button>
 
 <section class="screen" id="start">
-  <img class="logo" alt="Swiff Bounty" src="assets/logo.png?v=58c5ee9bdc">
+  <img class="logo" alt="Swiff Bounty" src="assets/logo.png?v=c5ad442da2">
   <h1 class="display stroke">POLICE WON'T STOP ME</h1>
   <div class="stripes"></div>
   <p id="pitch">Une masse, des grenades. Fais tomber le mur, casse les caméras de l’hélico, puis fais sauter la fortune du patron.</p>
-  <p class="howto"><b>Touche là où tu lances.</b> Pile sur le temps, ça part droit et la série monte jusqu’à <b>×3</b>. Contre le patron, <b>touche ses objets</b> en vol.</p>
+  <p class="howto" id="howto"></p>
   <div class="pick" role="group" aria-label="Mode">
     <button type="button" class="opt" data-mode="amour" aria-pressed="false">Mode amour 💘</button>
     <button type="button" class="opt" data-mode="grenade" aria-pressed="true">Mode grenade 💣</button>
@@ -167,8 +174,9 @@ a { color: var(--yellow); }
     <button type="button" class="opt" data-level="2" aria-pressed="false">2 · La campagne</button>
   </div>
   <div class="pick" role="group" aria-label="Difficulté">
+    <button type="button" class="opt" data-diff="simple" aria-pressed="false">Simple</button>
     <button type="button" class="opt" data-diff="normal" aria-pressed="true">Normal</button>
-    <button type="button" class="opt" data-diff="hard" aria-pressed="false">Difficile 🔥</button>
+    <button type="button" class="opt" data-diff="hard" aria-pressed="false" hidden>Difficile 🔥</button>
   </div>
   <p class="daily" id="daily"></p>
   <p class="chal display stroke" id="chal" hidden></p>
@@ -204,7 +212,7 @@ a { color: var(--yellow); }
 </section>
 
 <section class="screen" id="poster" hidden>
-  <img class="logo" alt="Swiff Bounty" src="assets/logo.png?v=58c5ee9bdc">
+  <img class="logo" alt="Swiff Bounty" src="assets/logo.png?v=c5ad442da2">
   <h1 class="display stroke">POLICE WON'T STOP ME</h1>
   <div class="stripes"></div>
   <p>Le jeu demande un navigateur récent (WebGL 2). Le son, lui, arrive bientôt partout.</p>
@@ -218,6 +226,6 @@ a { color: var(--yellow); }
   window.__boot = setTimeout(function () { if (!window.__booted) { document.getElementById('poster').hidden = false; document.getElementById('start').hidden = true; } }, 15000);
   if (!('noModule' in HTMLScriptElement.prototype) || !(HTMLScriptElement.supports && HTMLScriptElement.supports('importmap'))) { document.getElementById('poster').hidden = false; document.getElementById('start').hidden = true; }
 </script>
-<script type="module">window.__booted = true; import('./boot.js?v=58c5ee9bdc');</script>
+<script type="module">window.__booted = true; import('./boot.js?v=c5ad442da2');</script>
 </body>
 </html>

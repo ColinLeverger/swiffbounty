@@ -8,8 +8,8 @@
 // player and charges a "super attack" that steals ammo. The order of spots and
 // items comes from the run's seeded PRNG.
 import * as THREE from 'three';
-import { toon, mergeParts, M4, rig } from './toon.js?v=58c5ee9bdc';
-import { sm, lp } from './avatar.js?v=58c5ee9bdc';
+import { toon, mergeParts, M4, rig } from './toon.js?v=c5ad442da2';
+import { sm, lp } from './avatar.js?v=c5ad442da2';
 
 const ZB = 1.6; // where he stops, just behind the wall line
 const MAX_ITEMS = 4;

@@ -3,8 +3,8 @@
 // (level 2: smaller, faster, seeded zigzag patterns). Visuals and the targets'
 // positions; the rules live in game.js. The targets are objects, never people.
 import * as THREE from 'three';
-import { toon, mergeParts, M4 } from './toon.js?v=58c5ee9bdc';
-import { sm, lp } from './avatar.js?v=58c5ee9bdc';
+import { toon, mergeParts, M4 } from './toon.js?v=c5ad442da2';
+import { sm, lp } from './avatar.js?v=c5ad442da2';
 
 export const ZH = -1.2; // plane of the hanging cameras, just in front of the wall
 const HPOS = [[-4.4, 5.4], [0.3, 3.4], [4.4, 6.6]]; // camera centre x, y once the cables are down
